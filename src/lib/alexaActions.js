@@ -3,11 +3,19 @@ var Homebridges = require('./parse/Homebridges.js').Homebridges;
 var alexaMessages = require('./alexaMessages.js');
 var messages = require('./parse/messages');
 var debug = require('debug')('alexaActions');
+var debugCamera = require('debug')('alexa:camera:form');
+var debugMessages = require('debug')('alexa:camera:messages');
 var alexaLocal = require('./alexaLocal.js');
+var CameraSessions = require('./camera/sessions.js').CameraSessions;
+var HapCameraStream = require('./camera/hapStream.js').HapCameraStream;
+var TierCameraStream = require('./camera/tierStream.js').TierCameraStream;
+var CameraError = require('./camera/errors.js').CameraError;
+var cameraBridge = require('./camera/bridge.js');
 const process = require('process');
 
 var homebridge;
 var hbDevices;
+var cameraSessions;
 
 module.exports = {
   alexaDiscovery: alexaDiscovery,
@@ -28,7 +36,9 @@ module.exports = {
   alexaInputController: alexaInputController,
   alexaRangeController: alexaRangeController,
   alexaModeController: alexaModeController,
+  alexaRTCSessionController: alexaRTCSessionController,
   destroy: destroy,
+  shutdownCameras: shutdownCameras,
   setHomebridge: setHomebridge
 };
 
@@ -53,7 +63,15 @@ function hapDiscovery(options) {
 
 // Used for testing
 
+// Ends every live view. Each view's converters are killed before this returns; ending the HAP streams completes after.
+function shutdownCameras() {
+  return cameraSessions ? cameraSessions.endAll() : Promise.resolve();
+}
+
 function destroy() {
+  if (cameraSessions) {
+    cameraSessions.endAll();
+  }
   homebridge.destroy();
 }
 
@@ -114,6 +132,9 @@ function alexaDiscovery(message, callback) {
 
     hbDevices = new Homebridges(endPoints, this);
     response = hbDevices.toAlexa(this, message);
+    response.event.payload.endpoints.filter(endpoint => endpoint.cookie && endpoint.cookie.Camera).forEach(function (endpoint) {
+      debugCamera("%s camera: %s", endpoint.friendlyName, cameraFormName(JSON.parse(endpoint.cookie.Camera)));
+    });
 
     // debug("RESPONSE", JSON.stringify(response, null, 2));
 
@@ -463,6 +484,106 @@ function alexaLockController(message, callback) {
     }
     var response = alexaMessages.alexaResponse(message, status, err);
     callback(err, response);
+  }.bind(this));
+}
+
+// A camera message for the debug log: its header and payload, with any SDP (offer or answer) written out line by line
+// so the ICE candidates (addresses, ports, types) can be read.
+function describeCameraMessage(header, payload) {
+  const sdp = payload && (payload.offer || payload.answer);
+  const rest = Object.assign({}, payload);
+  delete rest.offer;
+  delete rest.answer;
+  const lines = [
+    "  header: " + JSON.stringify({ namespace: header.namespace, name: header.name, correlationToken: header.correlationToken }),
+    "  payload: " + JSON.stringify(rest),
+  ];
+  if (sdp && typeof sdp.value === "string") {
+    lines.push("  " + (payload.offer ? "offer" : "answer") + " SDP:");
+    sdp.value.split(/\r?\n/).filter(Boolean).forEach(line => lines.push("    " + line));
+  }
+  return "\n" + lines.join("\n");
+}
+
+function cameraFormName(camera) {
+  return camera.form === "tiers"
+    ? "iOS 27 form (Multi-Tier RTP Stream Management): HEVC converted to H.264"
+    : "classic form (RTP Stream Management): H.264 passed through";
+}
+
+function getCameraSessions(options) {
+  if (!cameraSessions) {
+    cameraSessions = new CameraSessions({
+      log: options.log,
+      createBridge: function (context) {
+        return cameraBridge.createBridge(Object.assign({ options: { iceServers: options.cameraIceServers } }, context));
+      },
+      createStream: async function (camera) {
+        const instance = homebridge.mdnsCache()[camera.deviceID];
+        if (!instance) {
+          throw new CameraError('ENDPOINT_UNREACHABLE', 'can\'t reach the camera\'s Homebridge: it may be stopped, or not running in insecure mode (-I)',
+            'Homebridge ' + camera.deviceID + ' is not in the discovered instances');
+        }
+        const Stream = camera.form === "tiers" ? TierCameraStream : HapCameraStream; // iOS 27 form, or classic
+        return new Stream({ host: instance.host, port: instance.port, pin: options.pin, camera: camera });
+      }
+    });
+  }
+  return cameraSessions;
+}
+
+function alexaRTCSessionController(message, callback) {
+  const action = message.directive.header.name;
+  const endpointId = message.directive.endpoint.endpointId;
+  const payload = message.directive.payload || {};
+  const sessions = getCameraSessions(this);
+  var camera, work, eventName;
+  try {
+    camera = JSON.parse(message.directive.endpoint.cookie["Camera"]);
+  } catch (e) {
+    this.log.error("alexaRTCSessionController missing camera cookie", endpointId, e.message);
+    callback(e, alexaMessages.alexaErrorResponse(message, "INVALID_VALUE", "Endpoint is not a camera"));
+    return;
+  }
+  switch (action) {
+    case "InitiateSessionWithOffer":
+      eventName = "AnswerGeneratedForSession";
+      if (!payload.offer || payload.offer.format !== "SDP") {
+        work = Promise.reject(new CameraError("INVALID_DIRECTIVE", "Offer must be SDP"));
+      } else {
+        work = sessions.initiate({ sessionId: payload.sessionId, endpointId: endpointId, camera: camera, offer: payload.offer.value })
+          .then(answer => ({ "answer": { "format": "SDP", "value": answer } }));
+      }
+      break;
+    case "SessionConnected":
+      eventName = "SessionConnected";
+      work = sessions.connected(payload.sessionId).then(() => ({ "sessionId": payload.sessionId }));
+      break;
+    case "SessionDisconnected":
+      eventName = "SessionDisconnected";
+      work = sessions.end(payload.sessionId).then(() => ({ "sessionId": payload.sessionId }));
+      break;
+    default:
+      work = Promise.reject(new CameraError("INVALID_DIRECTIVE", "Unsupported directive " + action));
+  }
+  // Cookies from before the camera name was added name the camera by its Homebridge and accessory instead
+  const cameraName = (camera.name || camera.deviceID + " accessory " + camera.aid) + " camera";
+  debugCamera("%s: %s, %s", cameraName, action, cameraFormName(camera));
+  debugMessages("%s: %s from Alexa%s", cameraName, action, describeCameraMessage(message.directive.header, payload));
+  work.then(function (response) {
+    this.log(cameraName + ":", action);
+    const reply = alexaMessages.alexaEventResponse(message, "Alexa.RTCSessionController", eventName, response);
+    debugMessages("%s: %s to Alexa%s", cameraName, eventName, describeCameraMessage(reply.event.header, reply.event.payload));
+    callback(null, reply);
+  }.bind(this), function (err) {
+    // What HAP-NodeJS or the network said first, then what we make of it
+    this.log.error(cameraName + ":", action, "failed:", err.raw || err.message);
+    if (err.raw) {
+      this.log.error(cameraName + ":", err.message);
+    }
+    const reply = alexaMessages.alexaErrorResponse(message, err.type || "ENDPOINT_UNREACHABLE", err.message);
+    debugMessages("%s: ErrorResponse to Alexa%s", cameraName, describeCameraMessage(reply.event.header, reply.event.payload));
+    callback(err, reply);
   }.bind(this));
 }
 

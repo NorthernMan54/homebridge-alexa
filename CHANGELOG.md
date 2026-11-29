@@ -2,6 +2,18 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/).
 
+## 0.11.0 (unreleased)
+
+#### New Features
+
+- **Cameras and video doorbells (experimental)** – A new setting, `cameras`, shows HomeKit cameras live on an Echo Show or Fire TV ("Alexa, show the Driveway camera"). Each camera becomes one Alexa camera, and a doorbell with a camera becomes one video doorbell that keeps its existing Alexa device, so doorbell routines keep working. The camera's microphone, speaker and recording controls are no longer published as separate devices, and each camera reports whether it can stream (`Alexa.EndpointHealth`). Cameras published in the new iOS 27 form are supported, their HEVC video converted to H.264 with Homebridge's ffmpeg (needs a HAP-NodeJS release that lets insecure-mode clients stream). Video is passed through untouched over WebRTC. Audio is one-way: Opus is passed through, and AAC-ELD is converted to Opus with Homebridge's ffmpeg. A new `cameraIceServers` setting adds STUN / TURN servers for routers that need them. Live views use only the network interface toward the internet, so Docker bridges and VPN interfaces aren't offered to Alexa. On Linux, a live view asks for a larger UDP receive buffer so keyframes from a camera on the same host aren't dropped, and one Alexa can't decode ends with the reason ( see Troubleshooting ).
+
+#### Changes
+
+- **Node.js 22 or later is now required.**
+- New dependencies: `werift` (WebRTC) and `ffmpeg-for-homebridge`.
+- Node.js 20 is dropped from the CI test matrix.
+
 ## 0.10.0 (2026-10-23)
 
 ## [Version 0.10.0](https://github.com/northernman54/homebridge-alexa/compare/0.9.3...0.10.0)

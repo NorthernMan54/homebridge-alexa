@@ -1,0 +1,542 @@
+[
+ {
+  "instance": {
+   "name": "Camera Test",
+   "host": "127.0.0.1",
+   "port": 51826,
+   "url": "http://127.0.0.1:51826",
+   "deviceID": "0E:72:52:1C:B3:0D",
+   "txt": {
+    "c#": "37",
+    "ff": "0",
+    "id": "0E:72:52:1C:B3:0D",
+    "md": "homebridge",
+    "pv": "1.1",
+    "s#": "1",
+    "sf": "0",
+    "ci": "2",
+    "sh": "pziq1w=="
+   }
+  },
+  "deviceID": "0E:72:52:1C:B3:0D",
+  "accessories": {
+   "accessories": [
+    {
+     "aid": 13,
+     "services": [
+      {
+       "type": "0000003E-0000-1000-8000-0026BB765291",
+       "iid": 1,
+       "characteristics": [
+        {
+         "type": "00000014-0000-1000-8000-0026BB765291",
+         "iid": 2,
+         "perms": [
+          "pw"
+         ],
+         "description": "Identify",
+         "format": "bool"
+        },
+        {
+         "type": "00000020-0000-1000-8000-0026BB765291",
+         "iid": 3,
+         "value": "Ubiquiti Inc.",
+         "perms": [
+          "pr"
+         ],
+         "description": "Manufacturer",
+         "format": "string",
+         "maxLen": 64
+        },
+        {
+         "type": "00000021-0000-1000-8000-0026BB765291",
+         "iid": 4,
+         "value": "G5 Pro",
+         "perms": [
+          "pr"
+         ],
+         "description": "Model",
+         "format": "string",
+         "maxLen": 64
+        },
+        {
+         "type": "00000023-0000-1000-8000-0026BB765291",
+         "iid": 5,
+         "value": "Driveway",
+         "perms": [
+          "pr"
+         ],
+         "description": "Name",
+         "format": "string",
+         "maxLen": 64
+        },
+        {
+         "type": "00000030-0000-1000-8000-0026BB765291",
+         "iid": 6,
+         "value": "TEST",
+         "perms": [
+          "pr"
+         ],
+         "description": "Serial Number",
+         "format": "string",
+         "maxLen": 64
+        },
+        {
+         "type": "00000052-0000-1000-8000-0026BB765291",
+         "iid": 7,
+         "value": "TEST",
+         "perms": [
+          "pr"
+         ],
+         "description": "Firmware Revision",
+         "format": "string"
+        },
+        {
+         "type": "00000053-0000-1000-8000-0026BB765291",
+         "iid": 8,
+         "value": "TEST",
+         "perms": [
+          "pr"
+         ],
+         "description": "Hardware Revision",
+         "format": "string"
+        },
+        {
+         "type": "000000E3-0000-1000-8000-0026BB765291",
+         "iid": 118,
+         "value": "Driveway",
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Configured Name",
+         "format": "string"
+        }
+       ]
+      },
+      {
+       "type": "00000085-0000-1000-8000-0026BB765291",
+       "iid": 9,
+       "characteristics": [
+        {
+         "type": "00000023-0000-1000-8000-0026BB765291",
+         "iid": 10,
+         "value": "Driveway",
+         "perms": [
+          "pr"
+         ],
+         "description": "Name",
+         "format": "string",
+         "maxLen": 64
+        },
+        {
+         "type": "000000E3-0000-1000-8000-0026BB765291",
+         "iid": 12,
+         "value": "Driveway",
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Configured Name",
+         "format": "string"
+        },
+        {
+         "type": "00000022-0000-1000-8000-0026BB765291",
+         "iid": 11,
+         "value": 0,
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Motion Detected",
+         "format": "bool"
+        },
+        {
+         "type": "00000075-0000-1000-8000-0026BB765291",
+         "iid": 13,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Status Active",
+         "format": "bool"
+        },
+        {
+         "type": "00008087-0000-1000-8000-0026BB765291",
+         "iid": 119,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw",
+          "tw"
+         ],
+         "description": "Motion Enabled",
+         "format": "bool"
+        },
+        {
+         "type": "00008086-0000-1000-8000-0026BB765291",
+         "iid": 120,
+         "value": "AQA=",
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Contributing Sensors",
+         "format": "tlv8"
+        }
+       ]
+      },
+      {
+       "type": "00000112-0000-1000-8000-0026BB765291",
+       "iid": 18,
+       "characteristics": [
+        {
+         "type": "0000011A-0000-1000-8000-0026BB765291",
+         "iid": 19,
+         "value": 0,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Mute",
+         "format": "bool"
+        },
+        {
+         "type": "00000119-0000-1000-8000-0026BB765291",
+         "iid": 20,
+         "value": 100,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Volume",
+         "format": "uint8",
+         "unit": "percentage",
+         "minValue": 0,
+         "maxValue": 100,
+         "minStep": 1
+        }
+       ]
+      },
+      {
+       "type": "00000204-0000-1000-8000-0026BB765291",
+       "iid": 21,
+       "characteristics": [
+        {
+         "type": "000000B0-0000-1000-8000-0026BB765291",
+         "iid": 22,
+         "value": 0,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Active",
+         "format": "uint8",
+         "minValue": 0,
+         "maxValue": 1,
+         "minStep": 1,
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "00000226-0000-1000-8000-0026BB765291",
+         "iid": 23,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw",
+          "tw"
+         ],
+         "description": "Recording Audio Active",
+         "format": "uint8",
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "00000205-0000-1000-8000-0026BB765291",
+         "iid": 161,
+         "value": "AQQQJwAAAggBAAAAAAAAAAMLAQEAAgYBBKAPAAA=",
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Supported Camera Recording Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000206-0000-1000-8000-0026BB765291",
+         "iid": 162,
+         "value": "",
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Supported Video Recording Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000207-0000-1000-8000-0026BB765291",
+         "iid": 163,
+         "value": "AQ4BAQACCQEBAQIBAAMBAQ==",
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Supported Audio Recording Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000209-0000-1000-8000-0026BB765291",
+         "iid": 164,
+         "value": "",
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Selected Camera Recording Configuration",
+         "format": "tlv8"
+        }
+       ],
+       "linked": [
+        34,
+        9
+       ]
+      },
+      {
+       "type": "0000021A-0000-1000-8000-0026BB765291",
+       "iid": 28,
+       "characteristics": [
+        {
+         "type": "00000223-0000-1000-8000-0026BB765291",
+         "iid": 29,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Event Snapshots Active",
+         "format": "uint8",
+         "minValue": 0,
+         "maxValue": 1,
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "0000021B-0000-1000-8000-0026BB765291",
+         "iid": 30,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "HomeKit Camera Active",
+         "format": "uint8",
+         "minValue": 0,
+         "maxValue": 1,
+         "minStep": 1,
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "00000225-0000-1000-8000-0026BB765291",
+         "iid": 31,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Periodic Snapshots Active",
+         "format": "uint8",
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "0000021D-0000-1000-8000-0026BB765291",
+         "iid": 32,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw",
+          "tw"
+         ],
+         "description": "Camera Operating Mode Indicator",
+         "format": "uint8",
+         "minValue": 0,
+         "maxValue": 1,
+         "minStep": 1,
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "0000011B-0000-1000-8000-0026BB765291",
+         "iid": 33,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw",
+          "tw"
+         ],
+         "description": "Night Vision",
+         "format": "bool"
+        }
+       ]
+      },
+      {
+       "type": "00000129-0000-1000-8000-0026BB765291",
+       "iid": 34,
+       "characteristics": [
+        {
+         "type": "00000130-0000-1000-8000-0026BB765291",
+         "iid": 36,
+         "value": "AQMBAQA=",
+         "perms": [
+          "pr"
+         ],
+         "description": "Supported Data Stream Transport Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000037-0000-1000-8000-0026BB765291",
+         "iid": 37,
+         "value": "1.0",
+         "perms": [
+          "pr"
+         ],
+         "description": "Version",
+         "format": "string",
+         "maxLen": 64
+        },
+        {
+         "type": "00000131-0000-1000-8000-0026BB765291",
+         "iid": 35,
+         "value": "",
+         "perms": [
+          "pr",
+          "pw",
+          "wr"
+         ],
+         "description": "Setup Data Stream Transport",
+         "format": "tlv8"
+        }
+       ]
+      },
+      {
+       "type": "00000110-0000-1000-8000-0026BB765291",
+       "iid": 165,
+       "characteristics": [
+        {
+         "type": "00000115-0000-1000-8000-0026BB765291",
+         "iid": 169,
+         "value": "AQ4BAQICCQEBAQIBAAMBAQIBAA==",
+         "perms": [
+          "pr"
+         ],
+         "description": "Supported Audio Stream Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000116-0000-1000-8000-0026BB765291",
+         "iid": 170,
+         "value": "AgEA",
+         "perms": [
+          "pr"
+         ],
+         "description": "Supported RTP Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000114-0000-1000-8000-0026BB765291",
+         "iid": 171,
+         "value": "",
+         "perms": [
+          "pr"
+         ],
+         "description": "Supported Video Stream Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "000000B0-0000-1000-8000-0026BB765291",
+         "iid": 172,
+         "value": 1,
+         "perms": [
+          "ev",
+          "pr",
+          "pw"
+         ],
+         "description": "Active",
+         "format": "uint8",
+         "minValue": 0,
+         "maxValue": 1,
+         "minStep": 1,
+         "valid-values": [
+          0,
+          1
+         ]
+        },
+        {
+         "type": "00000120-0000-1000-8000-0026BB765291",
+         "iid": 168,
+         "value": "AQEA",
+         "perms": [
+          "ev",
+          "pr"
+         ],
+         "description": "Streaming Status",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000117-0000-1000-8000-0026BB765291",
+         "iid": 166,
+         "value": "AQMCAQI=",
+         "perms": [
+          "pr",
+          "pw"
+         ],
+         "description": "Selected RTP Stream Configuration",
+         "format": "tlv8"
+        },
+        {
+         "type": "00000118-0000-1000-8000-0026BB765291",
+         "iid": 167,
+         "value": "AgEC",
+         "perms": [
+          "pr",
+          "pw"
+         ],
+         "description": "Setup Endpoints",
+         "format": "tlv8"
+        }
+       ]
+      }
+     ]
+    }
+   ]
+  }
+ }
+]

@@ -23,6 +23,7 @@ function Homebridge(devices, context) {
     blind: context.blind,
     door: context.door,
     mergeServiceName: context.mergeServiceName,
+    cameras: context.cameras,
     thermostatTurnOn: context.thermostatTurnOn,
     enhancedSkip: context.enhancedSkip,
     alexaAlertSensors: context.alexaAlertSensors,

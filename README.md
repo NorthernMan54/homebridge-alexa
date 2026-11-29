@@ -73,6 +73,7 @@ Country availability - The plugin is available in these countries, English (AU),
    * [Contact and Motion Sensors](#contact-and-motion-sensors)
    * [Smoke, Carbon Monoxide and Leak Sensors](#smoke-carbon-monoxide-and-leak-sensors)
    * [Door bell devices](#door-bell-devices)
+   * [Cameras (experimental)](#cameras-experimental)
 * [Installation of homebridge-alexa](#installation-of-homebridge-alexa)
 * [Service Availability and Issues](#service-availability-and-issues)
    * [Homebridge cloud service monitoring ( homebridge.ca )](#homebridge-cloud-service-monitoring--homebridgeca-)
@@ -129,6 +130,7 @@ This only supports accessories connected via a homebridge plugin, any 'Homekit' 
 * HomeKit Television ( Initial support only On/Off, Inputs and Volume Control )
 * Garage Doors and Window Coverings/Blinds
 * Door bells
+* Cameras and video doorbells - live view on Echo Show and Fire TV ( experimental, requires `cameras` option, see [Cameras](#cameras-experimental) )
 
 ### Supported as Other Types
 
@@ -143,7 +145,6 @@ This only supports accessories connected via a homebridge plugin, any 'Homekit' 
 
 ## Unsupported device types
 
-* Camera's ( for use with an Alexa show etc )
 * Eve devices
 * Security Systems
 
@@ -328,6 +329,31 @@ These are the remote buttons
 ## Door bell devices
 
 * Their is no voice control of door bells, only the ability to have Alexa announce when the door bell is triggered.  For a sample here is my [Door Bell](https://youtu.be/PhGbc_TO8pk) being rang.
+
+## Cameras (experimental)
+
+Live view of HomeKit cameras on an Echo Show or Fire TV. Turn on **Cameras (experimental)** under Optional Settings in the plugin settings ( `"cameras": true` in config.json ), restart Homebridge and ask Alexa to discover devices.
+
+* `Alexa, show the Driveway camera` - shows the live view on an Echo Show
+* `Alexa, show the Driveway camera on Fire TV`
+* `Alexa, hide the Driveway camera` or `Alexa, stop`
+
+What you get:
+
+* Each camera becomes one Alexa camera.  A doorbell with a camera becomes one video doorbell, which keeps the doorbell's existing Alexa device, so doorbell routines keep working.  When the doorbell is pressed an Echo Show can pop up the live view.
+* Video is passed through as the camera sends it, so the live view adds no load on your Homebridge server.
+* One-way audio.  Cameras that offer Opus audio are passed through; cameras that offer only AAC-ELD are converted to Opus with Homebridge's own ffmpeg ( `ffmpeg-for-homebridge`, installed with this plugin ).  If no usable ffmpeg is found, the live view has no sound.
+
+Requirements and limits:
+
+* Node.js 22 or later.
+* Cameras using the standard HomeKit camera support, such as homebridge-camera-ffmpeg and homebridge-unifi-protect, streaming H.264 video.
+* Cameras a plugin publishes in the new iOS 27 camera form ( HEVC video ) are supported too: their video is converted to H.264 with Homebridge's ffmpeg, using the hardware encoder on macOS, Intel Linux and the Raspberry Pi 4 where it's available, otherwise the CPU ( a Raspberry Pi 5 streams these cameras at 640×360 ).  They need a HAP-NodeJS release that lets insecure-mode clients stream; HAP-NodeJS 2.4 beta doesn't yet.
+* Live view only: no talk back, no pan / tilt / zoom, no recordings or snapshots.
+* Your Homebridge server must be able to reach the internet over UDP.  A public STUN server is used to get through your router.  If live view never starts, your router may need a TURN server, which you can add under **Camera STUN / TURN servers** in Advanced Settings.
+* Turning a camera's streaming off in the Home app also stops Alexa's live view.
+
+See [Troubleshooting - Cameras](Troubleshooting.md#cameras) if live view doesn't work, and [docs/Cameras.md](docs/Cameras.md) for how it works.
 
 # Installation of homebridge-alexa
 

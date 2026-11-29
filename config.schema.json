@@ -87,6 +87,28 @@
           "functionBody": "return model.CloudTransport !== 'wss';"
         }
       },
+      "cameras": {
+        "title": "<b>Cameras (experimental)</b>",
+        "type": "boolean",
+        "description": "Expose HomeKit cameras to Alexa for live view on Echo Show and Fire TV. A doorbell with a camera becomes one video doorbell. Live view with one-way audio (AAC-ELD audio is converted to Opus with Homebridge's ffmpeg). Requires Node.js 22 or later.",
+        "placeholder": false
+      },
+      "cameraIceServers": {
+        "title": "Camera STUN / TURN servers",
+        "description": "ICE servers for camera live view, used to reach Alexa from behind your router. Defaults to a public Google STUN server. Add a TURN server if live view fails to connect.",
+        "type": "array",
+        "condition": {
+          "functionBody": "return model.cameras === true;"
+        },
+        "items": {
+          "type": "object",
+          "properties": {
+            "urls": { "title": "URL", "type": "string", "placeholder": "stun:stun.l.google.com:19302", "required": true },
+            "username": { "title": "Username", "type": "string" },
+            "credential": { "title": "Credential", "type": "string" }
+          }
+        }
+      },
       "mergeServiceName": {
         "title": "<b>Alternate device naming approach</b>",
         "type": "boolean",
@@ -276,6 +298,7 @@
         "pin",
         "routines",
         "alexaAlertSensors",
+        "cameras",
         "deviceCleanup",
         "debug",
         "thermostatTurnOn",
@@ -316,6 +339,7 @@
         "refresh",
         "filter",
         "mergeServiceName",
+        "cameraIceServers",
         "blind",
         "door"
       ]

@@ -1,0 +1,11 @@
+{
+  "name": "camera-modern",
+  "private": true,
+  "description": "A local iOS 27 form (HAP-NodeJS 2.4) test camera, patched to serve insecure-mode clients",
+  "scripts": {
+    "postinstall": "node patch-insecure.js"
+  },
+  "dependencies": {
+    "@homebridge/hap-nodejs": "2.4.0-beta.2"
+  }
+}

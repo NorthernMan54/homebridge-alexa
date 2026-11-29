@@ -6,6 +6,15 @@ module.exports = {
   Accessory: Accessory
 };
 
+const CAMERA_SIDE_SERVICES = [
+  "00000112", // Microphone
+  "00000113", // Speaker
+  "00000204", // Camera Recording Management
+  "0000021A", // Camera Operating Mode
+  "00000129" // Data Stream Transport Management
+];
+
+
 /*
  * Homebridges -> Homebridge -> Accessory -> Service -> Characteristic
  */
@@ -51,8 +60,28 @@ function Accessory(devices, context) {
         if (service.linked) {
           this.link[service.iid] = service.linked;
         }
+        if (service.camera) {
+          // A camera publishes one RTP Stream Management service per stream it can run at once; Alexa needs one.
+          if (this.camera) {
+            service.camera = undefined;
+          } else {
+            this.camera = service;
+          }
+        }
+        if (service.service === "Doorbell") {
+          this.doorbell = service;
+        }
     }
   }.bind(this));
+  if (this.camera) {
+    // A camera's own controls would otherwise become Alexa devices sharing its name: its microphone as a speaker,
+    // and its recording switch as a plug that "turn off" would flip. The camera endpoint is the device.
+    for (const iid in this.services) {
+      if (CAMERA_SIDE_SERVICES.includes(this.services[iid].type)) {
+        delete this.services[iid];
+      }
+    }
+  }
   // debug("Services.setup", this.name, this.services.length);
 }
 
@@ -118,6 +147,22 @@ Accessory.prototype.toAlexa = function (context) {
       // Skip television accessories
     } else if (service.name === "Alexa" && service.service === "Contact Sensor" && service.info.Manufacturer === "homebridge-alexa") {
       // Skip the Alexa contact sensors made by the plugin
+    } else if (service === this.camera && this.doorbell) {
+      // Exposed as part of the doorbell's endpoint
+    } else if (service === this.doorbell && this.camera) {
+      // A video doorbell: one endpoint, keeping the doorbell's endpointId so existing routines keep working
+      const doorbell = service.toAlexa(context);
+      const camera = this.camera.toAlexa(context);
+      if (doorbell && camera) {
+        doorbell.cookie["Camera"] = JSON.stringify(Object.assign(JSON.parse(camera.cookie["Camera"]), { "name": doorbell.friendlyName }));
+        messages.mergeCookies(doorbell.cookie, { "ReportState": camera.cookie["ReportState"] });
+        doorbell.capabilities = doorbell.capabilities.concat(camera.capabilities.filter(capability => capability.interface !== "Alexa"));
+        doorbell.displayCategories = ["CAMERA", "DOORBELL"];
+      }
+      const endpoint = doorbell || camera;
+      if (endpoint) {
+        list = list.concat(endpoint);
+      }
     } else {
       var alexa = service.toAlexa(context);
       if (alexa) {

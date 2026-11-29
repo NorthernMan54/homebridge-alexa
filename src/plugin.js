@@ -44,6 +44,7 @@ class AlexaHome {
       door: false,
       name: "Alexa",
       mergeServiceName: false,
+      cameras: false,
       CloudTransport: "mqtts",
       LegacyCloudTransport: false,
       keepalive: 5,
@@ -78,6 +79,8 @@ class AlexaHome {
 
     if (api) {
       this.api.on('didFinishLaunching', () => this.didFinishLaunching());
+      // End live views when Homebridge stops, so no ffmpeg is left running and cameras stop streaming
+      this.api.on('shutdown', () => alexaActions.shutdownCameras());
     }
 
     this.log.info(
@@ -126,6 +129,7 @@ class AlexaHome {
       deviceList: this.deviceList,
       door: this.door,
       mergeServiceName: this.mergeServiceName,
+      cameras: this.cameras,
       routines: this.routines,
       enhancedSkip: this.enhancedSkip,
       alexaAlertSensors: this.alexaAlertSensors,
@@ -160,6 +164,9 @@ class AlexaHome {
     this.eventBus.on('Alexa.InputController', alexaActions.alexaInputController.bind(this));
     this.eventBus.on('Alexa.ModeController', alexaActions.alexaModeController.bind(this));
     this.eventBus.on('Alexa.RangeController', alexaActions.alexaRangeController.bind(this));
+    if (this.cameras) {
+      this.eventBus.on('Alexa.RTCSessionController', alexaActions.alexaRTCSessionController.bind(this));
+    }
   }
 }
 

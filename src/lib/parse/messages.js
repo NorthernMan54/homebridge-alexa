@@ -48,6 +48,18 @@ function createMessageId() {
     { aid: 101, iid: 10, value: false }
   ]
 */
+function connectivity(value, now) {
+  return {
+    "namespace": "Alexa.EndpointHealth",
+    "name": "connectivity",
+    "value": {
+      "value": value
+    },
+    "timeOfSample": now.toISOString(),
+    "uncertaintyInMilliseconds": 500
+  };
+}
+
 function stateToProperties(statusObject, hbResponse) {
   var properties = [];
   var now = new Date();
@@ -239,9 +251,16 @@ function stateToProperties(statusObject, hbResponse) {
             });
           }
           break;
+        case "alexa.endpointhealth": { // A camera whose streaming the user turned off can't show a live view
+          const active = _getValue(element, hbResponse, i).value;
+          properties.push(connectivity(active === 0 || active === false ? "UNREACHABLE" : "OK", now));
+          break;
+        }
         default:
           debug("ERROR: statusReport unknown/handled device", element, reportState);
       }
+    } else if (element.interface.toLowerCase() === "alexa.endpointhealth") {
+      properties.push(connectivity("UNREACHABLE", now));
     } else {
       debug("ERROR: statusReport error", element, _getValue(element, hbResponse, i));
     }
@@ -811,6 +830,30 @@ function lookupCapabilities(capability, options, operations, devices) {
         });
       }
       break;
+    case "RTCSessionController": // Camera live view over WebRTC
+      response.push({
+        "type": "AlexaInterface",
+        "interface": "Alexa.RTCSessionController",
+        "version": "3",
+        "configuration": {
+          "isFullDuplexAudioSupported": false
+        }
+      });
+      break;
+    case "EndpointHealth": // Whether a camera can stream, read from its streaming Active characteristic
+      response.push({
+        "type": "AlexaInterface",
+        "interface": "Alexa.EndpointHealth",
+        "version": "3",
+        "properties": {
+          "supported": [{
+            "name": "connectivity"
+          }],
+          "proactivelyReported": false,
+          "retrievable": true
+        }
+      });
+      break;
     case "Programmable Switch Event": // Doorbell
       response.push({
         "type": "AlexaInterface",
@@ -916,6 +959,8 @@ function normalizeName(id) {
       return ("Window");
     case "0000008C":
       return ("Window Covering");
+    case "00000110": // Camera RTP Stream Management
+    case "00008031": // Camera Multi-Tier RTP Stream Management
     case "00000111":
       return ("Camera");
     case "00000098": // Apple TV
@@ -980,6 +1025,10 @@ function lookupDisplayCategory(service) {
       break;
     case "00000121": // Doorbell
       category = ["DOORBELL"];
+      break;
+    case "00000110": // Camera RTP Stream Management
+    case "00008031": // Camera Multi-Tier RTP Stream Management
+      category = ["CAMERA"];
       break;
     case "00000085":
       category = ["MOTION_SENSOR"];

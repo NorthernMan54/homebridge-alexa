@@ -3,7 +3,7 @@
 <!--ts-->
 * [Initial Setup](#initial-setup)
    * [[Alexa] ERROR: ( homebridge-alexa) Login to homebridge.ca failed, please validate your credentials in config.json and restart homebridge.](#alexa-error--homebridge-alexa-login-to-homebridgeca-failed-please-validate-your-credentials-in-configjson-and-restart-homebridge)
-      * [- Bad login or password in your config.json for <a href="https://www.homebridge.ca" rel="nofollow">https://www.homebridge.ca</a>](https://www.homebridge.ca)
+      * [- Bad login or password in your config.json for https://www.homebridge.ca](#--bad-login-or-password-in-your-configjson-for-httpswwwhomebridgeca)
    * [[Alexa] ERROR: ( homebridge-alexa) You have an issue with your installation, please review the README.](#alexa-error--homebridge-alexa-you-have-an-issue-with-your-installation-please-review-the-readme)
       * [- Cloud Server DDOS Protection has blocked your IP address](#--cloud-server-ddos-protection-has-blocked-your-ip-address)
       * [- Multiple copies of homebridge-alexa on your network](#--multiple-copies-of-homebridge-alexa-on-your-network)
@@ -32,6 +32,12 @@
       * [Unsuccessful event message ( No event gateway token )](#unsuccessful-event-message--no-event-gateway-token-)
       * [Successful event message being sent to Alexa](#successful-event-message-being-sent-to-alexa)
    * [[Alexa] ERROR:  Event gateway token refresh error: 400](#alexa-error--event-gateway-token-refresh-error-400)
+* [Cameras](#cameras)
+   * [Cameras don't appear in the Alexa app](#cameras-dont-appear-in-the-alexa-app)
+   * [Live view keeps loading, then fails](#live-view-keeps-loading-then-fails)
+   * [Camera video lost on Linux (UDP receive buffer)](#camera-video-lost-on-linux-udp-receive-buffer)
+   * [Live view has no sound](#live-view-has-no-sound)
+   * [Camera debug logs](#camera-debug-logs)
 <!--te-->
 
 # Initial Setup
@@ -212,3 +218,61 @@ Feb 16 14:29:05 raj homebridge[2088]: 2019-02-16T19:29:05.107Z alexaLocal Sendin
 ## [Alexa] ERROR:  Event gateway token refresh error: 400
 
 Your event gateway authorization needs a manual refresh, this is required in order to utilize events from Motion and Contact sensors in routines.  In the Amazon Alexa app, please "Disable Skill" and "Enable" the skill, and re-enter your password.
+
+# Cameras
+
+## Cameras don't appear in the Alexa app
+
+* Check `cameras` is turned on ( **Cameras (experimental)** under Optional Settings ), restart Homebridge and ask Alexa to discover devices again.
+* A camera shows up whether its plugin publishes it in the standard form or the new iOS 27 form.
+* A video doorbell shows as one device with the doorbell's name, not as a separate camera.
+
+## Live view keeps loading, then fails
+
+Each failed live view logs two lines naming the camera: what HAP-NodeJS or the network actually reported, then what the plugin makes of it.  Each live view that played logs one line when it ends, for example `Driveway camera: live view ended after 14 s (2881 video packets, 0 lost from the camera, 0 missed by Alexa, 4 keyframes, 0 keyframe requests)`: lost packets point at the camera side, packets missed by Alexa at the network to Alexa.
+
+* `can't reach the camera's Homebridge` - the Homebridge running the camera wasn't found on the network: check it is running, and in insecure mode ( `-I` ) like every other device.
+* `the camera's Homebridge refused the request` ( HTTP 470 or HAP status -70401 ) - the camera's Homebridge isn't running in insecure mode, or its PIN doesn't match the `pin` setting.
+* `the camera's Homebridge didn't set up a stream` ( `Setup Endpoints answered status 2` ) - the camera plugin couldn't start a stream; check that Homebridge's own log.
+* `the camera is already streaming to as many viewers as it can` ( status 1 ) - close another live view, in the Home app or on another Echo, and try again.
+* `streaming is turned off for this camera in the Home app` ( `Active = 0` ) - turn the camera's streaming back on in the Home app.
+* `the camera didn't start the stream` ( `RTP Streaming Control answered status ...` ) - an iOS 27 camera refused to start its tier; check that Homebridge's own log.
+* `this camera streams HEVC, which needs ffmpeg to convert for Alexa` - an iOS 27 camera needs ffmpeg with libx264; see the AAC-ELD note below about installing `ffmpeg-for-homebridge`.
+* `Camera video converter: <encoder> failed, using libx264` - the hardware video encoder didn't work, so iOS 27 cameras are converted on the CPU from then on.
+* `no video from the camera for 10 s` / `the camera stopped streaming` - a live view that was working lost the camera's video ( its Homebridge stopped, the camera plugin crashed or the network dropped ), so the plugin ended it rather than leave a frozen picture.
+* `Alexa couldn't decode the video for 10 s` - the Echo kept asking for a keyframe and never got one it could use, so the plugin ended the view rather than leave it loading.  The line after it says why:
+  * `the camera's keyframes are lost before they reach homebridge-alexa: its ... KB UDP receive buffer is too small` - see [Camera video lost on Linux](#camera-video-lost-on-linux-udp-receive-buffer) below.
+  * `the camera's video is reaching homebridge-alexa with gaps` - video is being lost between the camera's Homebridge and this one; check the network between them.
+  * `the camera's video reached homebridge-alexa intact, but Alexa couldn't decode it` - the camera's video format, or the network path to Alexa.
+* `Alexa couldn't connect to this host`, `Alexa didn't connect within 30 s` or `the connection to Alexa failed mid-view` - the Echo couldn't reach your Homebridge server over UDP.  Check your router allows outbound UDP; if it does, add a TURN server under **Camera STUN / TURN servers** ( `cameraIceServers` ).
+* `the connection to Alexa dropped and didn't recover within 15 s` - the network between your Homebridge server and Alexa, or the Echo went offline.
+* `the camera took too long to start` ( `no SDP answer within 5000 ms` ) - the camera plugin took longer than Alexa allows to start.  Try again; check the camera plugin's own logs.
+* `streams H.264 level 5.1, above the level 4.1 Alexa can show; converting to 1280x720` - the camera ( or its plugin: UniFi Protect may serve its 2560x1440 channel whatever size is asked ) sends more than an Echo can decode, so the plugin converts it, using CPU on your Homebridge server.  Without this the live view loads and then says the camera isn't responding.
+* `Too many camera sessions` - at most 4 live views run at once.
+* No error, but the picture never starts - Alexa couldn't reach your Homebridge server through your router.  Add a TURN server under **Camera STUN / TURN servers** in Advanced Settings ( `cameraIceServers` ), for example one from your own coturn server or a hosted TURN service.
+
+## Camera video lost on Linux (UDP receive buffer)
+
+A camera sends each keyframe as one burst of packets.  When the camera's plugin runs on the same host as homebridge-alexa ( UniFi Protect on the same server or Docker container, for example ), or the camera sends large keyframes, the burst can arrive faster than Node.js reads it, and Linux drops what doesn't fit in the socket's receive buffer.  Without keyframes the Echo shows nothing and the log ends the view with `Alexa couldn't decode the video`.
+
+The plugin asks for the largest buffer the kernel allows, which on a stock Linux system ( `net.core.rmem_max` of 212992 bytes ) is about 416 KB, and logs this once when that limit is low:
+
+`Cameras: this host limits the UDP receive buffer for camera video to 416 KB ...`
+
+That is enough for many cameras.  If live views still fail with the buffer explanation, raise the limit on the host ( not inside a Docker container: `network_mode: host` containers use the host's setting ):
+
+```
+printf 'net.core.rmem_default=4194304\nnet.core.rmem_max=8388608\n' | sudo tee /etc/sysctl.d/90-homebridge-alexa-camera.conf
+sudo sysctl --system
+```
+
+`grep Udp: /proc/net/snmp` shows the host's `RcvbufErrors`: UDP packets dropped for a full receive buffer.  macOS allows a larger buffer by default and isn't affected.
+
+## Live view has no sound
+
+* Audio is one-way only; there is no talk back.
+* A camera that sends AAC-ELD audio needs ffmpeg to convert it.  `ffmpeg-for-homebridge` normally installs one, but npm 12 and later block its download unless install scripts are allowed.  Without it the plugin uses an `ffmpeg` on your PATH if it has libopus, and otherwise shows video without sound.  Reinstalling with `npm install-scripts approve ffmpeg-for-homebridge` ( or installing ffmpeg ) restores sound.
+
+## Camera debug logs
+
+Start Homebridge with `DEBUG=alexa:camera:*` ( or turn on the plugin's `debug` setting ) to log each live view, including every message to and from Alexa in full under `alexa:camera:messages`: the offer and answer SDPs with their ICE candidates, which show the addresses and ports each side offered. Also logged: the camera's audio codecs, when the answer was sent to Alexa, the WebRTC connection state, the route ICE chose (`route`: our candidate, then Alexa's), and packet counts when the view ends.  The logs contain your network addresses, so check them before posting them in an issue.

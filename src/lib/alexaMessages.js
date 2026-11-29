@@ -6,8 +6,52 @@ var debug = require('debug')('alexaMessages');
 module.exports = {
   alexaResponse: alexaResponse,
   alexaStateResponse: alexaStateResponse,
-  eventMessage: eventMessage
+  eventMessage: eventMessage,
+  alexaEventResponse: alexaEventResponse,
+  alexaErrorResponse: alexaErrorResponse
 };
+
+/**
+ * A response to a directive that answers with its own event, such as Alexa.RTCSessionController's AnswerGeneratedForSession.
+ */
+function alexaEventResponse(message, namespace, name, payload) {
+  return {
+    "event": {
+      "header": {
+        "namespace": namespace,
+        "name": name,
+        "messageId": messages.createMessageId(),
+        "correlationToken": message.directive.header.correlationToken,
+        "payloadVersion": "3"
+      },
+      "endpoint": {
+        "endpointId": message.directive.endpoint.endpointId
+      },
+      "payload": payload
+    }
+  };
+}
+
+function alexaErrorResponse(message, type, errorMessage) {
+  return {
+    "event": {
+      "header": {
+        "namespace": "Alexa",
+        "name": "ErrorResponse",
+        "messageId": message.directive.header.messageId,
+        "correlationToken": message.directive.header.correlationToken,
+        "payloadVersion": "3"
+      },
+      "endpoint": {
+        "endpointId": message.directive.endpoint.endpointId
+      },
+      "payload": {
+        "type": type,
+        "message": errorMessage
+      }
+    }
+  };
+}
 
 function alexaResponse(message, hbResponse, err, value) {
   var now = new Date();

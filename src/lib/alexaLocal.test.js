@@ -1,3 +1,4 @@
+const process = require('process');
 const mqtt = require('mqtt');
 const Bottleneck = require('bottleneck');
 const { alexaLocal, alexaEvent, alexaPriorityEvent } = require('./alexaLocal');
@@ -100,6 +101,8 @@ describe('alexaLocal', () => {
   });
 
   test('should handle error event', () => {
+    // The message depends on uptime (credentials while starting up); fix it, or a slow suite fails this test
+    const uptime = jest.spyOn(process, 'uptime').mockReturnValue(5);
     alexaLocal(options);
 
     const errorHandler = mockClient.on.mock.calls[3][1];
@@ -112,6 +115,7 @@ describe('alexaLocal', () => {
       options.Characteristic.ContactSensorState.CONTACT_NOT_DETECTED
     );
     expect(options.log.error).toHaveBeenCalledWith(expect.stringContaining('ERROR: (homebridge-alexa) Login failed. Validate credentials in config.json.'));
+    uptime.mockRestore();
   });
 
   test('should publish alexaEvent', () => {
