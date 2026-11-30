@@ -340,18 +340,18 @@ Live view of HomeKit cameras on an Echo Show or Fire TV. Turn on **Cameras (expe
 
 What you get:
 
-* Each camera becomes one Alexa camera.  A doorbell with a camera becomes one video doorbell, which keeps the doorbell's existing Alexa device, so doorbell routines keep working.  When the doorbell is pressed an Echo Show can pop up the live view.
-* Video is passed through as the camera sends it, so the live view adds no load on your Homebridge server.
-* One-way audio.  Cameras that offer Opus audio are passed through; cameras that offer only AAC-ELD are converted to Opus with Homebridge's own ffmpeg ( `ffmpeg-for-homebridge`, installed with this plugin ).  If no usable ffmpeg is found, the live view has no sound.
+* Each Homebridge camera becomes an Alexa camera.  A doorbell with a camera becomes a video doorbell and keeps its existing Alexa device, so doorbell routines keep working, and an Echo Show can pop up the live view when it's pressed.
+* Video goes straight from the camera to Alexa, so live view adds almost no load on Homebridge.
+* Sound from the camera, where it has a microphone.
 
-Requirements and limits:
+Limits:
 
 * Node.js 22 or later.
-* Cameras using the standard HomeKit camera support, such as homebridge-camera-ffmpeg and homebridge-unifi-protect, streaming H.264 video.
-* Cameras a plugin publishes in the new iOS 27 camera form ( HEVC video ) are supported too: their video is converted to H.264 with Homebridge's ffmpeg, using the hardware encoder on macOS, Intel Linux and the Raspberry Pi 4 where it's available, otherwise the CPU ( a Raspberry Pi 5 streams these cameras at 640×360 ).  They need a HAP-NodeJS release that lets insecure-mode clients stream; HAP-NodeJS 2.4 beta doesn't yet.
-* Live view only: no talk back, no pan / tilt / zoom, no recordings or snapshots.
-* Your Homebridge server must be able to reach the internet over UDP.  A public STUN server is used to get through your router.  If live view never starts, your router may need a TURN server, which you can add under **Camera STUN / TURN servers** in Advanced Settings.
-* Turning a camera's streaming off in the Home app also stops Alexa's live view.
+* Works with cameras from homebridge-camera-ffmpeg, homebridge-unifi-protect and other plugins using standard HomeKit cameras.  Cameras in the new iOS 27 format work too, but need more processing power and an updated HAP-NodeJS ( see [docs/Cameras.md](docs/Cameras.md) ).
+* Live view only: no talking back, no pan / tilt / zoom, no recordings or snapshots.  The Echo Show still shows a "Hold to Speak" button, which Alexa doesn't let us hide; pressing it does nothing.
+* The picture runs a few seconds behind real time.
+* Your Homebridge server needs to reach the internet.  If live view never starts, see [Troubleshooting - Cameras](Troubleshooting.md#cameras).
+* Turning a camera's streaming off in the Home app also stops it on Alexa.
 
 See [Troubleshooting - Cameras](Troubleshooting.md#cameras) if live view doesn't work, and [docs/Cameras.md](docs/Cameras.md) for how it works.
 
