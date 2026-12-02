@@ -1,6 +1,7 @@
 "use strict";
 
 const process = require('process');
+const crypto = require('crypto');
 const mqtt = require('mqtt');
 const debug = require('debug')('alexaLocal');
 const Bottleneck = require('bottleneck');
@@ -84,14 +85,14 @@ function handleMessage(topic, message, options) {
     debug('Emitting', msg.directive.header.namespace, msg.directive.header.name, msg.directive.header.correlationToken, msg.directive.endpoint?.endpointId);
     if (options.validateEndpoint && !options.validateEndpoint(msg)) {
       const response = createAlexaErrorResponse(msg, "NO_SUCH_ENDPOINT");
-      debug('Emitting Response', JSON.stringify(response, null, 2));
+      debug('Emitting Response', JSON.stringify(response));
       connection.client.publish(`response/${username}/1`, JSON.stringify(response));
     } else if (options.eventBus.listenerCount(namespace) > 0) {
 
       options.eventBus.emit(namespace, msg, (err, response) => {
         if (!response) {
           response = createAlexaErrorResponse(msg, "INTERNAL_ERROR");
-          debug('Emitting Response', JSON.stringify(response, null, 2));
+          debug('Emitting Response', JSON.stringify(response));
           options.log.error("ERROR Response", JSON.stringify(msg));
         }
         connection.client.publish(`response/${username}/1`, JSON.stringify(response));
@@ -99,7 +100,7 @@ function handleMessage(topic, message, options) {
     } else {
       debug('No listener for', namespace);
       const response = createAlexaErrorResponse(msg, "INVALID_DIRECTIVE");
-      debug('Emitting Response', JSON.stringify(response, null, 2));
+      debug('Emitting Response', JSON.stringify(response));
       connection.client.publish(`response/${username}/1`, JSON.stringify(response));
     }
   } catch (err) {
@@ -205,13 +206,13 @@ const ERROR_MESSAGES = {
 };
 
 function createAlexaErrorResponse(message, type) {
-  return {
+  const response = {
     event: {
       header: {
         name: "ErrorResponse",
         namespace: "Alexa",
         payloadVersion: "3",
-        messageId: message.directive.header.messageId,
+        messageId: crypto.randomUUID(),
       },
       payload: {
         type: type || "INVALID_DIRECTIVE",
@@ -219,4 +220,9 @@ function createAlexaErrorResponse(message, type) {
       },
     },
   };
+  const endpointId = message.directive.endpoint?.endpointId;
+  if (endpointId) {
+    response.event.endpoint = { endpointId };
+  }
+  return response;
 }

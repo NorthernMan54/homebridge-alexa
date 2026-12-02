@@ -187,7 +187,10 @@ describe('alexaLocal', () => {
       const [response] = published();
       expect(errorType(response)).toBe('INTERNAL_ERROR');
       expect(errorMessage(response)).toBe('No response from Homebridge');
-      expect(response.event.header).toEqual(expect.objectContaining({ name: 'ErrorResponse', namespace: 'Alexa', messageId: message1.directive.header.messageId }));
+      expect(response.event.header).toEqual(expect.objectContaining({ name: 'ErrorResponse', namespace: 'Alexa', payloadVersion: '3' }));
+      expect(response.event.header.messageId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(response.event.header.messageId).not.toBe(message1.directive.header.messageId);
+      expect(response.event.endpoint).toEqual({ endpointId: message1.directive.endpoint.endpointId });
       expect(opts.log.error).toHaveBeenCalledWith('ERROR Response', JSON.stringify(message1));
     });
 
@@ -199,6 +202,7 @@ describe('alexaLocal', () => {
       expect(opts.eventBus.emit).not.toHaveBeenCalled();
       expect(published().map(errorType)).toEqual(['NO_SUCH_ENDPOINT']);
       expect(published().map(errorMessage)).toEqual(['Endpoint is not known to Homebridge']);
+      expect(published()[0].event.endpoint).toEqual({ endpointId: message1.directive.endpoint.endpointId });
     });
 
     test('emits when validateEndpoint accepts', () => {
@@ -229,6 +233,23 @@ describe('alexaLocal', () => {
       handle('command/testUser/1', JSON.stringify(message1));
       expect(listenerCount).not.toHaveBeenCalled();
       expect(published().map(errorType)).toEqual(['NO_SUCH_ENDPOINT']);
+    });
+
+    test('leaves endpoint out of the error when the directive has none', () => {
+      const { handle } = connect({ eventBus: { listenerCount: jest.fn(() => 0), emit: jest.fn() } });
+      const discovery = { directive: { header: { namespace: 'Alexa.Discovery', name: 'Discover', messageId: 'abc' }, payload: {} } };
+      handle('command/testUser/1', JSON.stringify(discovery));
+      const [response] = published();
+      expect(errorType(response)).toBe('INVALID_DIRECTIVE');
+      expect(response.event.endpoint).toBeUndefined();
+    });
+
+    test('gives each error response its own messageId', () => {
+      const { handle } = connect({ eventBus: { listenerCount: jest.fn(() => 0), emit: jest.fn() } });
+      handle('command/testUser/1', JSON.stringify(message1));
+      handle('command/testUser/1', JSON.stringify(message1));
+      const [first, second] = published();
+      expect(first.event.header.messageId).not.toBe(second.event.header.messageId);
     });
 
     test('logs and publishes nothing for a message that is not JSON', () => {
@@ -277,7 +298,9 @@ describe('alexaLocal', () => {
       // Call the captured callback
       emitCallback();
 
-      expect(mockClient.publish).toHaveBeenCalledWith("response/testUser/1", "{\"event\":{\"header\":{\"name\":\"ErrorResponse\",\"namespace\":\"Alexa\",\"payloadVersion\":\"3\",\"messageId\":\"1cb7b217-3c2d-40e3-ab3d-fb66fb8bca2f\"},\"payload\":{\"type\":\"INTERNAL_ERROR\",\"message\":\"No response from Homebridge\"}}}");
+      const [responseTopic, body] = mockClient.publish.mock.calls[0];
+      expect(responseTopic).toBe("response/testUser/1");
+      expect(JSON.parse(body).event.payload).toEqual({ type: "INTERNAL_ERROR", message: "No response from Homebridge" });
       expect(options.log.error).toHaveBeenCalledWith("ERROR Response", JSON.stringify(message1));
       expect(options.log.error).toHaveBeenCalledTimes(1);
     });
