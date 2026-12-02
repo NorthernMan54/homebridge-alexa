@@ -92,11 +92,9 @@ describe('Camera side services', () => {
     ]);
   });
 
-  test('with cameras off, nothing changes', () => {
+  test('with cameras off, camera side services are dropped', () => {
     expect(endpoints(false).sort()).toEqual([
       'Driveway MOTION_SENSOR Alexa.MotionSensor',
-      'Driveway OTHER Alexa.PowerController',
-      'Driveway OTHER Alexa.Speaker',
     ]);
   });
 });
@@ -134,11 +132,45 @@ describe('iOS 27 camera form', () => {
     ['setup', 'control', 'videoTiers', 'audioTiers', 'active'].forEach(key => expect(cookie[key]).toEqual(expect.any(Number)));
   });
 
-  test('with cameras off, nothing changes', () => {
+  test('with cameras off, camera side services are dropped', () => {
     expect(summary(discover(false))).toEqual([
       'Driveway MOTION_SENSOR Alexa.MotionSensor',
-      'Driveway OTHER Alexa.PowerController',
-      'Driveway OTHER Alexa.Speaker',
     ]);
+  });
+});
+
+describe('Camera speaker', () => {
+  // The UniFi Protect camera fixture with a speaker service added, as doorbells and some cameras expose.
+  const withSpeaker = (keepStream) => {
+    const camera = JSON.parse(JSON.stringify(require('../../../test/cameraSideServices.test.json')));
+    const accessories = camera[0].accessories.accessories || camera[0].accessories;
+    const accessory = accessories.find(a => a.services.some(s => s.type.startsWith('00000112')));
+    const microphone = accessory.services.find(s => s.type.startsWith('00000112'));
+    accessory.services.push({
+      type: '00000113-0000-1000-8000-0026BB765291',
+      iid: 200,
+      characteristics: microphone.characteristics.map((c, i) => ({ ...c, iid: 201 + i }))
+    });
+    if (!keepStream) {
+      accessory.services = accessory.services.filter(s => !['00000110', '00008031'].includes(s.type.substring(0, 8)));
+    }
+    return camera;
+  };
+  const speakers = (camera, cameras) => {
+    const context = { routines: false, speakers: [], deviceListHandling: 'none', deviceList: [], cameras };
+    return new Homebridges(camera, context).toAlexa(context, null).event.payload.endpoints
+      .filter(e => e.displayCategories.includes('SPEAKER'));
+  };
+
+  test('a camera speaker is dropped with cameras off', () => {
+    expect(speakers(withSpeaker(true), false)).toHaveLength(0);
+  });
+
+  test('a camera speaker is dropped with cameras on', () => {
+    expect(speakers(withSpeaker(true), true)).toHaveLength(0);
+  });
+
+  test('a speaker on an accessory without a camera stream is still exposed', () => {
+    expect(speakers(withSpeaker(false), false)).toHaveLength(1);
   });
 });

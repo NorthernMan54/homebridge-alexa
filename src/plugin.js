@@ -133,6 +133,7 @@ class AlexaHome {
       routines: this.routines,
       enhancedSkip: this.enhancedSkip,
       alexaAlertSensors: this.alexaAlertSensors,
+      validateEndpoint: alexaActions.validateEndpoint.bind(this),
     };
 
     this.log(options.filter

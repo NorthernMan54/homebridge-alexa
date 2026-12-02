@@ -171,6 +171,24 @@ describe('alexaLocal', () => {
       expect(options.log.error).toHaveBeenCalledTimes(1);
     });
 
+    test("deviceCleanup - rejected endpoint is not emitted and gets an error response", async () => {
+      const validateEndpoint = jest.fn(() => false);
+      alexaLocal({ ...options, validateEndpoint });
+      const connectHandler = mockClient.on.mock.calls[0][1];
+      connectHandler();
+      mockClient.publish.mockClear();
+      options.eventBus.emit.mockClear();
+      const messageHandler = mockClient.on.mock.calls.filter(
+        (call) => call[0] === "message"
+      ).pop()[1];
+
+      messageHandler("command/testUser/1", JSON.stringify(message1));
+
+      expect(validateEndpoint).toHaveBeenCalledWith(message1);
+      expect(options.eventBus.emit).not.toHaveBeenCalled();
+      expect(mockClient.publish).toHaveBeenCalledWith("response/testUser/1", expect.stringContaining("ErrorResponse"));
+    });
+
     test("With Response", async () => {
       alexaLocal(options);
       const connectHandler = mockClient.on.mock.calls[0][1];

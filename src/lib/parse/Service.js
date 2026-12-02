@@ -53,6 +53,10 @@ function Service(devices, context) {
         this.camera = tierCameraStream(devices.characteristics);
       }
       break;
+    case "00000112":      // Microphone, not returned: its mute/volume switch is useless to Alexa
+    case "00000204":      // Camera Recording Management, not returned: "turn off" would stop camera recording
+    case "0000021A":      // Camera Operating Mode, not returned: camera settings are not Alexa devices
+    case "00000129":      // Data Stream Transport Management, not returned: camera plumbing, nothing to control
     case "00000111":      // Ignore camera services
       break;
     default:

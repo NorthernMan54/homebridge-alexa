@@ -79,7 +79,9 @@ function handleMessage(topic, message, options) {
     const msg = JSON.parse(message.toString());
     const namespace = msg.directive.header.namespace;
 
-    if (options.eventBus.listenerCount(namespace) > 0) {
+    if (options.validateEndpoint && !options.validateEndpoint(msg)) {
+      connection.client.publish(`response/${username}/1`, JSON.stringify(createAlexaErrorResponse(msg)));
+    } else if (options.eventBus.listenerCount(namespace) > 0) {
       debug('Emitting', msg.directive.header.namespace, msg.directive.header.name, msg.directive.header.correlationToken, msg.directive.endpoint?.endpointId);
 
       options.eventBus.emit(namespace, msg, (err, response) => {
