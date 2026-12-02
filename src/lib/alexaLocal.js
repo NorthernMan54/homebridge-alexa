@@ -81,15 +81,17 @@ function handleMessage(topic, message, options) {
   try {
     const msg = JSON.parse(message.toString());
     const namespace = msg.directive.header.namespace;
-
+    debug('Emitting', msg.directive.header.namespace, msg.directive.header.name, msg.directive.header.correlationToken, msg.directive.endpoint?.endpointId);
     if (options.validateEndpoint && !options.validateEndpoint(msg)) {
-      connection.client.publish(`response/${username}/1`, JSON.stringify(createAlexaErrorResponse(msg)));
+      const response = createAlexaErrorResponse(msg);
+      debug('Emitting Response', JSON.stringify(response, null, 2));
+      connection.client.publish(`response/${username}/1`, response);
     } else if (options.eventBus.listenerCount(namespace) > 0) {
-      debug('Emitting', msg.directive.header.namespace, msg.directive.header.name, msg.directive.header.correlationToken, msg.directive.endpoint?.endpointId);
 
       options.eventBus.emit(namespace, msg, (err, response) => {
         if (!response) {
           response = createAlexaErrorResponse(msg);
+          debug('Emitting Response', JSON.stringify(response, null, 2));
           options.log.error("ERROR Response", JSON.stringify(msg));
         }
         connection.client.publish(`response/${username}/1`, JSON.stringify(response));
@@ -97,6 +99,7 @@ function handleMessage(topic, message, options) {
     } else {
       debug('No listener for', namespace);
       const response = createAlexaErrorResponse(msg);
+      debug('Emitting Response', JSON.stringify(response, null, 2));
       connection.client.publish(`response/${username}/1`, JSON.stringify(response));
     }
   } catch (err) {
