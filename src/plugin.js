@@ -1,6 +1,6 @@
 "use strict";
 
-const { alexaLocal: AlexaLocal } = require('./lib/alexaLocal.js');
+const { alexaLocal: AlexaLocal, alexaShutdown } = require('./lib/alexaLocal.js');
 const alexaActions = require('./lib/alexaActions.js');
 const { EventEmitter } = require('events');
 const os = require("os");
@@ -80,7 +80,10 @@ class AlexaHome {
     if (api) {
       this.api.on('didFinishLaunching', () => this.didFinishLaunching());
       // End live views when Homebridge stops, so no ffmpeg is left running and cameras stop streaming
-      this.api.on('shutdown', () => alexaActions.shutdownCameras());
+      this.api.on('shutdown', () => {
+        alexaShutdown();
+        alexaActions.shutdownCameras();
+      });
     }
 
     this.log.info(
@@ -110,6 +113,8 @@ class AlexaHome {
         reconnectPeriod: 65000,
         keepalive: this.CloudTransport === 'wss' ? 55 : this.keepalive,
         rejectUnauthorized: false,
+        // Last will: the broker publishes Offline if the plugin drops off without disconnecting
+        will: { topic: `presence/${this.username}/LWT`, payload: 'Offline', qos: 1, retain: true },
       },
       pin: this.pin,
       refresh: this.refresh,

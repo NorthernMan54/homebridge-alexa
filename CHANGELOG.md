@@ -10,6 +10,8 @@ All notable changes to this project will be documented in this file. This projec
 
 - **`deviceCleanup` now also removes unknown devices** – With `deviceCleanup` on, each request from Alexa is checked against the devices discovered from Homebridge. A request for a device Homebridge no longer has is rejected and the device is removed from Alexa, so a stale cached device can't control the wrong thing. The check starts once the first discovery has finished. Devices on a bridge that is discovered late may also be removed.
 
+- **MQTT online / offline status** – The plugin publishes a retained `Online` to `presence/<username>/LWT` when it connects, and `Offline` when Homebridge shuts down. It also registers `Offline` as its MQTT last will, so the broker publishes it if the plugin drops off unexpectedly.
+
 #### Fixes
 
 - A camera's microphone, recording switch, operating mode and data stream services are no longer published to Alexa, even with `cameras` off. Before, the recording switch showed up as a plug named after the camera, and "turn off" would stop recording. A camera's speaker is also dropped with `cameras` off; speakers on other accessories are unchanged.

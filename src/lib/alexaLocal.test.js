@@ -1,7 +1,7 @@
 const process = require('process');
 const mqtt = require('mqtt');
 const Bottleneck = require('bottleneck');
-const { alexaLocal, alexaEvent, alexaPriorityEvent } = require('./alexaLocal');
+const { alexaLocal, alexaEvent, alexaPriorityEvent, alexaShutdown } = require('./alexaLocal');
 
 jest.mock('mqtt');
 jest.mock('bottleneck');
@@ -134,6 +134,23 @@ describe('alexaLocal', () => {
     alexaPriorityEvent(message);
 
     expect(mockLimiter.submit).toHaveBeenCalledWith({ priority: 4 }, expect.any(Function));
+  });
+
+  describe('LWT presence', () => {
+    test("publishes retained Online on connect", () => {
+      alexaLocal(options);
+      mockClient.on.mock.calls[0][1]();
+      expect(mockClient.publish).toHaveBeenCalledWith("presence/testUser/LWT", "Online", { qos: 1, retain: true });
+    });
+
+    test("publishes retained Offline and disconnects on shutdown", () => {
+      alexaLocal(options);
+      mockClient.connected = true;
+      mockClient.end = jest.fn();
+      alexaShutdown();
+      expect(mockClient.publish).toHaveBeenCalledWith("presence/testUser/LWT", "Offline", { qos: 1, retain: true });
+      expect(mockClient.end).toHaveBeenCalled();
+    });
   });
 
   describe('MQTT Message Handler', () => {

@@ -15,7 +15,8 @@ let Characteristic;
 module.exports = {
   alexaLocal,
   alexaEvent,
-  alexaPriorityEvent
+  alexaPriorityEvent,
+  alexaShutdown
 };
 
 function alexaLocal(options) {
@@ -71,6 +72,8 @@ function handleConnect(options) {
     routines: options.routines,
   }));
 
+  connection.client.publish(`presence/${username}/LWT`, 'Online', { qos: 1, retain: true });
+
   connection.client.on('message', (topic, message) => handleMessage(topic, message, options));
 }
 
@@ -98,6 +101,16 @@ function handleMessage(topic, message, options) {
     }
   } catch (err) {
     options.log.error(`ERROR: MQTT Message on topic "${topic}" triggered an internal error`, err);
+  }
+}
+
+/**
+ * alexaShutdown - on a clean Homebridge shutdown the broker doesn't send the last will, so publish Offline ourselves
+ */
+function alexaShutdown() {
+  if (connection.client?.connected) {
+    connection.client.publish(`presence/${username}/LWT`, 'Offline', { qos: 1, retain: true });
+    connection.client.end();
   }
 }
 
