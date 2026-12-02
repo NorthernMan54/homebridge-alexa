@@ -16,6 +16,7 @@ const crypto = require('crypto');
 const debug = require('debug')('alexa:camera:bridge');
 const { CameraError } = require('./errors.js');
 const { AacEldToOpus, HevcToH264 } = require('./transcoder.js');
+const { H264ParamSetFixer } = require('./h264ParamSets.js');
 const { bindSocket, localAddressFor, growReceiveBuffer, receiveBufferDrops } = require('./udp.js');
 
 const GATHER_TIMEOUT = 2500; // ICE gathering budget inside Alexa's 6 second answer deadline
@@ -316,7 +317,15 @@ class WebRTCBridge {
             }
           }
         }
-        this.track.writeRtp(packet);
+        // SPS/PPS sent apart from the keyframe, with another timestamp, leave Apple's decoder (the Alexa app) black
+        this.paramSets = this.paramSets || new H264ParamSetFixer();
+        for (const out of this.paramSets.process(packet)) {
+          this.track.writeRtp(out);
+        }
+        if (this.paramSets.stats.inserted === 1 && !this.paramSetsLogged) {
+          this.paramSetsLogged = true;
+          debug('regrouping SPS/PPS with keyframes', this.sessionId);
+        }
       } catch (err) {
         this.stats.dropped++;
         if (this.stats.dropped === 1) {
@@ -462,6 +471,9 @@ class WebRTCBridge {
 
   async close() {
     if (this.connectedAt && !this.closed) { // one line per view that played, so partial loss shows without debug
+      if (this.paramSets) {
+        this.stats.paramSets = this.paramSets.stats;
+      }
       const { packets, lost, keyframes, plis, nacked } = this.stats;
       this.log(this._name(), `live view ended after ${Math.round((Date.now() - this.connectedAt) / 1000)} s (${packets} video packets, ${lost} lost from the camera, ${nacked} missed by Alexa, ${keyframes} keyframes, ${plis} keyframe requests)`);
     }

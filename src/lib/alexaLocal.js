@@ -83,14 +83,14 @@ function handleMessage(topic, message, options) {
     const namespace = msg.directive.header.namespace;
     debug('Emitting', msg.directive.header.namespace, msg.directive.header.name, msg.directive.header.correlationToken, msg.directive.endpoint?.endpointId);
     if (options.validateEndpoint && !options.validateEndpoint(msg)) {
-      const response = createAlexaErrorResponse(msg);
+      const response = createAlexaErrorResponse(msg, "NO_SUCH_ENDPOINT");
       debug('Emitting Response', JSON.stringify(response, null, 2));
-      connection.client.publish(`response/${username}/1`, response);
+      connection.client.publish(`response/${username}/1`, JSON.stringify(response));
     } else if (options.eventBus.listenerCount(namespace) > 0) {
 
       options.eventBus.emit(namespace, msg, (err, response) => {
         if (!response) {
-          response = createAlexaErrorResponse(msg);
+          response = createAlexaErrorResponse(msg, "INTERNAL_ERROR");
           debug('Emitting Response', JSON.stringify(response, null, 2));
           options.log.error("ERROR Response", JSON.stringify(msg));
         }
@@ -98,7 +98,7 @@ function handleMessage(topic, message, options) {
       });
     } else {
       debug('No listener for', namespace);
-      const response = createAlexaErrorResponse(msg);
+      const response = createAlexaErrorResponse(msg, "INVALID_DIRECTIVE");
       debug('Emitting Response', JSON.stringify(response, null, 2));
       connection.client.publish(`response/${username}/1`, JSON.stringify(response));
     }
@@ -198,7 +198,13 @@ function alexaPriorityEvent(message) {
   limiter.submit({ priority: 4 }, publish);
 }
 
-function createAlexaErrorResponse(message) {
+const ERROR_MESSAGES = {
+  INVALID_DIRECTIVE: "No listener for directive",
+  NO_SUCH_ENDPOINT: "Endpoint is not known to Homebridge",
+  INTERNAL_ERROR: "No response from Homebridge",
+};
+
+function createAlexaErrorResponse(message, type) {
   return {
     event: {
       header: {
@@ -208,8 +214,8 @@ function createAlexaErrorResponse(message) {
         messageId: message.directive.header.messageId,
       },
       payload: {
-        type: "INVALID_DIRECTIVE",
-        message: "No listener for directive",
+        type: type || "INVALID_DIRECTIVE",
+        message: ERROR_MESSAGES[type || "INVALID_DIRECTIVE"] || "Error handling directive",
       },
     },
   };
