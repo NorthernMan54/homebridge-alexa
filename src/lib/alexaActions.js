@@ -1311,6 +1311,13 @@ function validateEndpoint(message) {
 function reportDeviceError(message, reason = "Device not responding") {
   const endpointId = message.directive.endpoint.endpointId;
 
+  // Nothing is reported until the first discovery has completed: before then no Homebridge has been found, so every
+  // device looks gone. Amazon asks for device state as soon as the skill connects, which can be before discovery ends.
+  if (knownEndpointIds.size === 0) {
+    debug("deviceCleanup: %s before discovery completed, no delete report", reason, endpointId);
+    return;
+  }
+
   // Add endpointId to the set, unless the set is already full
   if (pendingErrors.size >= 250) {
     this.log.error(`Error: ${reason}, too many pending delete reports, skipping`, endpointId);
@@ -1328,7 +1335,11 @@ function reportDeviceError(message, reason = "Device not responding") {
 }
 
 function sendDeleteReport() {
-  if (pendingErrors.size === 0) return;
+  if (pendingErrors.size === 0 || knownEndpointIds.size === 0) {
+    pendingErrors.clear();
+    errorReportTimer = null;
+    return;
+  }
 
   const endpoints = Array.from(pendingErrors).map(id => ({ endpointId: id }));
   debug("sendDeleteReport", endpoints);
