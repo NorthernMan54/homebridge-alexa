@@ -146,6 +146,7 @@ describe('ReportState', () => {
       log: jest.fn()
     };
     context.log.error = jest.fn();
+    context.log.info = jest.fn();
 
     beforeEach(() => {
       callback.mockClear();
@@ -237,6 +238,7 @@ describe('ReportState', () => {
     };
 
     context.log.error = jest.fn();
+    context.log.info = jest.fn();
 
     beforeEach(() => {
       callback.mockClear();
@@ -338,6 +340,7 @@ describe('Controller', () => {
         log: jest.fn()
       };
       context.log.error = jest.fn();
+      context.log.info = jest.fn();
       context.log.warn = jest.fn();
 
       beforeEach(() => {
@@ -484,3 +487,52 @@ const thermostatSetSingle = {
     }
   }
 };
+describe('validateEndpoint (deviceCleanup)', () => {
+  // Load validateEndpoint in isolation, injecting the known endpoint set and reportDeviceError
+  function loadValidateEndpoint(knownEndpointIds, reportDeviceError) {
+    const content = fs.readFileSync(path.join(__dirname, 'alexaActions.js'), 'utf8');
+    const start = content.indexOf('function validateEndpoint');
+    const end = content.indexOf('function reportDeviceError', start);
+    const source = content.substring(start, end).replace(/\/\*\*[\s\S]*$/, '');
+    return new Function('knownEndpointIds', 'reportDeviceError', `${source}\nreturn validateEndpoint;`)(knownEndpointIds, reportDeviceError);
+  }
+
+  const msg = (endpointId) => ({ directive: { header: { namespace: 'Alexa.PowerController', name: 'TurnOn' }, endpoint: { endpointId } } });
+  let reportDeviceError, context;
+
+  beforeEach(() => {
+    reportDeviceError = jest.fn();
+    context = { deviceCleanup: true, log: { warn: jest.fn() } };
+  });
+
+  test('allows everything when deviceCleanup is off', () => {
+    const validate = loadValidateEndpoint(new Set(['known']), reportDeviceError);
+    expect(validate.call({ ...context, deviceCleanup: false }, msg('unknown'))).toBe(true);
+    expect(reportDeviceError).not.toHaveBeenCalled();
+  });
+
+  test('allows everything before discovery has populated the list', () => {
+    const validate = loadValidateEndpoint(new Set(), reportDeviceError);
+    expect(validate.call(context, msg('unknown'))).toBe(true);
+    expect(reportDeviceError).not.toHaveBeenCalled();
+  });
+
+  test('allows directives without an endpoint (e.g. Discovery)', () => {
+    const validate = loadValidateEndpoint(new Set(['known']), reportDeviceError);
+    expect(validate.call(context, { directive: { header: { namespace: 'Alexa.Discovery' } } })).toBe(true);
+  });
+
+  test('allows a known endpoint', () => {
+    const validate = loadValidateEndpoint(new Set(['known']), reportDeviceError);
+    expect(validate.call(context, msg('known'))).toBe(true);
+    expect(reportDeviceError).not.toHaveBeenCalled();
+  });
+
+  test('rejects and reports an unknown endpoint', () => {
+    const validate = loadValidateEndpoint(new Set(['known']), reportDeviceError);
+    const m = msg('unknown');
+    expect(validate.call(context, m)).toBe(false);
+    expect(reportDeviceError).toHaveBeenCalledWith(m, 'Unknown device');
+    expect(context.log.warn).toHaveBeenCalled();
+  });
+});

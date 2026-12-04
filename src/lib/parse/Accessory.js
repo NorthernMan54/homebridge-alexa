@@ -45,6 +45,9 @@ function Accessory(devices, context) {
           this.info.Name = "Unknown";
         }
         var service = new Service(element, this);
+        if (["00000110", "00008031"].includes(element.type.substring(0, 8))) {
+          this.hasCameraStream = true; // set even with cameras off, so the camera's speaker is still dropped
+        }
         // debug("New", service);
         // if (service.service) {
         this.services[service.iid] = service;
@@ -73,7 +76,7 @@ function Accessory(devices, context) {
         }
     }
   }.bind(this));
-  if (this.camera) {
+  if (this.camera || this.hasCameraStream) {
     // A camera's own controls would otherwise become Alexa devices sharing its name: its microphone as a speaker,
     // and its recording switch as a plug that "turn off" would flip. The camera endpoint is the device.
     for (const iid in this.services) {

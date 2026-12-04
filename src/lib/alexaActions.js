@@ -10,9 +10,11 @@ var CameraSessions = require('./camera/sessions.js').CameraSessions;
 var cameraUtils = require('./camera/cameraUtils.js');
 var CameraError = cameraUtils.CameraError;
 const process = require('process');
+const { Buffer } = require('buffer');
 
 var homebridge;
 var hbDevices;
+var knownEndpointIds = new Set(); // endpointIds from the last discovery, used by deviceCleanup
 var cameraSessions;
 
 module.exports = {
@@ -37,7 +39,8 @@ module.exports = {
   alexaRTCSessionController: alexaRTCSessionController,
   destroy: destroy,
   shutdownCameras: shutdownCameras,
-  setHomebridge: setHomebridge
+  setHomebridge: setHomebridge,
+  validateEndpoint: validateEndpoint
 };
 
 function hapDiscovery(options) {
@@ -139,6 +142,7 @@ function alexaDiscovery(message, callback) {
     response.event.payload.endpoints = checkDeviceList.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeLargeCookieEndpoints.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeDuplicateEndpoints.call(this, response.event.payload.endpoints);
+    knownEndpointIds = new Set(response.event.payload.endpoints.map(endpoint => endpoint.endpointId));
 
     var deleteSeen = [];
 
@@ -1286,14 +1290,32 @@ function alexaEvent(events) {
 const pendingErrors = new Set();
 let errorReportTimer = null;
 
-function reportDeviceError(message) {
+/**
+ * validateEndpoint - deviceCleanup check of an incoming directive's endpointId against the
+ * endpoints from the last discovery. Unknown endpoints are reported for deletion.
+ * Requests are allowed until the first discovery has populated the list.
+ *
+ * @param  {object} message Alexa directive
+ * @return {boolean}        true if the directive should be processed
+ */
+function validateEndpoint(message) {
+  const endpointId = message?.directive?.endpoint?.endpointId;
+  if (!this.deviceCleanup || !endpointId || knownEndpointIds.size === 0 || knownEndpointIds.has(endpointId)) {
+    return true;
+  }
+  this.log.warn("deviceCleanup: %s for unknown device '%s'", message.directive.header.name, Buffer.from(endpointId, 'base64').toString());
+  reportDeviceError.call(this, message, "Unknown device");
+  return false;
+}
+
+function reportDeviceError(message, reason = "Device not responding") {
   const endpointId = message.directive.endpoint.endpointId;
 
   // Add endpointId to the set, unless the set is already full
   if (pendingErrors.size >= 250) {
-    this.log.error("Error: Device not responding, too many pending delete reports, skipping", endpointId);
+    this.log.error(`Error: ${reason}, too many pending delete reports, skipping`, endpointId);
   } else {
-    this.log.error("Error: Device not responding, scheduling delete report", endpointId);
+    this.log.error(`Error: ${reason}, scheduling delete report`, endpointId);
     pendingErrors.add(endpointId);
   }
 

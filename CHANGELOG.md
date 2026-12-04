@@ -8,6 +8,13 @@ All notable changes to this project will be documented in this file. This projec
 
 - **Cameras and video doorbells (experimental)** – A new setting, `cameras`, shows HomeKit cameras live on an Echo Show or Fire TV ("Alexa, show the Driveway camera"). Each camera becomes one Alexa camera, and a doorbell with a camera becomes one video doorbell that keeps its existing Alexa device, so doorbell routines keep working. The camera's microphone, speaker and recording controls are no longer published as separate devices, and each camera reports whether it can stream (`Alexa.EndpointHealth`). Cameras published in the new iOS 27 form are supported, their HEVC video converted to H.264 with Homebridge's ffmpeg (needs a HAP-NodeJS release that lets insecure-mode clients stream). Video is passed through untouched over WebRTC. Audio is one-way: Opus is passed through, and AAC-ELD is converted to Opus with Homebridge's ffmpeg. A new `cameraIceServers` setting adds STUN / TURN servers for routers that need them. Live views use only the network interface toward the internet, so Docker bridges and VPN interfaces aren't offered to Alexa. On Linux, a live view asks for a larger UDP receive buffer so keyframes from a camera on the same host aren't dropped, and one Alexa can't decode ends with the reason ( see Troubleshooting ).
 
+- **`deviceCleanup` now also removes unknown devices** – With `deviceCleanup` on, each request from Alexa is checked against the devices discovered from Homebridge. A request for a device Homebridge no longer has is rejected and the device is removed from Alexa, so a stale cached device can't control the wrong thing. The check starts once the first discovery has finished. Devices on a bridge that is discovered late may also be removed.
+
+#### Fixes
+
+- A camera's microphone, recording switch, operating mode and data stream services are no longer published to Alexa, even with `cameras` off. Before, the recording switch showed up as a plug named after the camera, and "turn off" would stop recording. A camera's speaker is also dropped with `cameras` off; speakers on other accessories are unchanged.
+- Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
+
 #### Changes
 
 - **Node.js 22 or later is now required.**

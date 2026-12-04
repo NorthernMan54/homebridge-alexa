@@ -15,7 +15,7 @@
     "watch": [],
     "ext": "js",
     "ignore": [],
-    "exec": "~/node_modules/homebridge/bin/homebridge.js -U ./test/hbConfig -T -D -P .",
+    "exec": "DEBUG= node ~/npm/lib/node_modules/homebridge-config-ui-x/dist/bin/hb-service.js run --stdout -U ./test/hbConfig -T -D -I -P ./",
     "signal": "SIGTERM",
     "env": {
       "NODE_OPTIONS": "--trace-warnings"

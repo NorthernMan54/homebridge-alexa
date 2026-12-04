@@ -1,7 +1,8 @@
+/* global Buffer */
 const process = require('process');
 const mqtt = require('mqtt');
 const Bottleneck = require('bottleneck');
-const { alexaLocal, alexaEvent, alexaPriorityEvent } = require('./alexaLocal');
+const { alexaLocal, alexaEvent, alexaPriorityEvent, alexaShutdown } = require('./alexaLocal');
 
 jest.mock('mqtt');
 jest.mock('bottleneck');
@@ -136,6 +137,137 @@ describe('alexaLocal', () => {
     expect(mockLimiter.submit).toHaveBeenCalledWith({ priority: 4 }, expect.any(Function));
   });
 
+  describe('LWT presence', () => {
+    test("publishes retained Online on connect", () => {
+      alexaLocal(options);
+      mockClient.on.mock.calls[0][1]();
+      expect(mockClient.publish).toHaveBeenCalledWith("presence/testUser/LWT", "Online", { qos: 1, retain: true });
+    });
+
+    test("publishes retained Offline and disconnects on shutdown", () => {
+      alexaLocal(options);
+      mockClient.connected = true;
+      mockClient.end = jest.fn();
+      alexaShutdown();
+      expect(mockClient.publish).toHaveBeenCalledWith("presence/testUser/LWT", "Offline", { qos: 1, retain: true });
+      expect(mockClient.end).toHaveBeenCalled();
+    });
+  });
+
+  describe('handleMessage', () => {
+    // Connects with the given options and returns the MQTT message handler
+    const connect = (extra = {}) => {
+      const opts = Object.assign({}, options, extra);
+      alexaLocal(opts);
+      mockClient.on.mock.calls.find((call) => call[0] === 'connect')[1]();
+      mockClient.publish.mockClear();
+      opts.eventBus.emit.mockClear();
+      return { opts, handle: mockClient.on.mock.calls.filter((call) => call[0] === 'message').pop()[1] };
+    };
+    const published = () => mockClient.publish.mock.calls
+      .filter((call) => call[0] === 'response/testUser/1')
+      .map((call) => JSON.parse(call[1]));
+    const errorType = (response) => response.event.payload.type;
+    const errorMessage = (response) => response.event.payload.message;
+
+    test('emits the directive on its namespace and publishes the handler response', () => {
+      const { opts, handle } = connect();
+      handle('command/testUser/1', Buffer.from(JSON.stringify(message1)));
+      expect(opts.eventBus.emit).toHaveBeenCalledWith('Alexa', message1, expect.any(Function));
+      opts.eventBus.emit.mock.calls[0][2](null, { event: { ok: true } });
+      expect(published()).toEqual([{ event: { ok: true } }]);
+      expect(typeof mockClient.publish.mock.calls[0][1]).toBe('string');
+      expect(opts.log.error).not.toHaveBeenCalled();
+    });
+
+    test('publishes INTERNAL_ERROR and logs when the handler returns no response', () => {
+      const { opts, handle } = connect();
+      handle('command/testUser/1', JSON.stringify(message1));
+      opts.eventBus.emit.mock.calls[0][2](new Error('failed'));
+      const [response] = published();
+      expect(errorType(response)).toBe('INTERNAL_ERROR');
+      expect(errorMessage(response)).toBe('No response from Homebridge');
+      expect(response.event.header).toEqual(expect.objectContaining({ name: 'ErrorResponse', namespace: 'Alexa', payloadVersion: '3' }));
+      expect(response.event.header.messageId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+      expect(response.event.header.messageId).not.toBe(message1.directive.header.messageId);
+      expect(response.event.endpoint).toEqual({ endpointId: message1.directive.endpoint.endpointId });
+      expect(opts.log.error).toHaveBeenCalledWith('ERROR Response', JSON.stringify(message1));
+    });
+
+    test('publishes NO_SUCH_ENDPOINT and does not emit when validateEndpoint rejects', () => {
+      const validateEndpoint = jest.fn(() => false);
+      const { opts, handle } = connect({ validateEndpoint });
+      handle('command/testUser/1', JSON.stringify(message1));
+      expect(validateEndpoint).toHaveBeenCalledWith(message1);
+      expect(opts.eventBus.emit).not.toHaveBeenCalled();
+      expect(published().map(errorType)).toEqual(['NO_SUCH_ENDPOINT']);
+      expect(published().map(errorMessage)).toEqual(['Endpoint is not known to Homebridge']);
+      expect(published()[0].event.endpoint).toEqual({ endpointId: message1.directive.endpoint.endpointId });
+    });
+
+    test('emits when validateEndpoint accepts', () => {
+      const { opts, handle } = connect({ validateEndpoint: jest.fn(() => true) });
+      handle('command/testUser/1', JSON.stringify(message1));
+      expect(opts.eventBus.emit).toHaveBeenCalledTimes(1);
+      expect(published()).toEqual([]);
+    });
+
+    test('emits when no validateEndpoint is configured', () => {
+      const { opts, handle } = connect({ validateEndpoint: undefined });
+      handle('command/testUser/1', JSON.stringify(message1));
+      expect(opts.eventBus.emit).toHaveBeenCalledTimes(1);
+    });
+
+    test('publishes INVALID_DIRECTIVE and does not emit when nothing listens on the namespace', () => {
+      const { opts, handle } = connect({ eventBus: { listenerCount: jest.fn(() => 0), emit: jest.fn() } });
+      handle('command/testUser/1', JSON.stringify(message1));
+      expect(opts.eventBus.listenerCount).toHaveBeenCalledWith('Alexa');
+      expect(opts.eventBus.emit).not.toHaveBeenCalled();
+      expect(published().map(errorType)).toEqual(['INVALID_DIRECTIVE']);
+      expect(published().map(errorMessage)).toEqual(['No listener for directive']);
+    });
+
+    test('checks validateEndpoint before looking for a listener', () => {
+      const listenerCount = jest.fn(() => 0);
+      const { handle } = connect({ validateEndpoint: jest.fn(() => false), eventBus: { listenerCount, emit: jest.fn() } });
+      handle('command/testUser/1', JSON.stringify(message1));
+      expect(listenerCount).not.toHaveBeenCalled();
+      expect(published().map(errorType)).toEqual(['NO_SUCH_ENDPOINT']);
+    });
+
+    test('leaves endpoint out of the error when the directive has none', () => {
+      const { handle } = connect({ eventBus: { listenerCount: jest.fn(() => 0), emit: jest.fn() } });
+      const discovery = { directive: { header: { namespace: 'Alexa.Discovery', name: 'Discover', messageId: 'abc' }, payload: {} } };
+      handle('command/testUser/1', JSON.stringify(discovery));
+      const [response] = published();
+      expect(errorType(response)).toBe('INVALID_DIRECTIVE');
+      expect(response.event.endpoint).toBeUndefined();
+    });
+
+    test('gives each error response its own messageId', () => {
+      const { handle } = connect({ eventBus: { listenerCount: jest.fn(() => 0), emit: jest.fn() } });
+      handle('command/testUser/1', JSON.stringify(message1));
+      handle('command/testUser/1', JSON.stringify(message1));
+      const [first, second] = published();
+      expect(first.event.header.messageId).not.toBe(second.event.header.messageId);
+    });
+
+    test('logs and publishes nothing for a message that is not JSON', () => {
+      const { opts, handle } = connect();
+      handle('command/testUser/1', 'not json');
+      expect(opts.log.error).toHaveBeenCalledWith('ERROR: MQTT Message on topic "command/testUser/1" triggered an internal error', expect.any(SyntaxError));
+      expect(mockClient.publish).not.toHaveBeenCalled();
+      expect(opts.eventBus.emit).not.toHaveBeenCalled();
+    });
+
+    test('logs and publishes nothing for a message without a directive header', () => {
+      const { opts, handle } = connect();
+      handle('command/testUser/1', JSON.stringify({ directive: {} }));
+      expect(opts.log.error).toHaveBeenCalledWith(expect.stringContaining('triggered an internal error'), expect.any(TypeError));
+      expect(mockClient.publish).not.toHaveBeenCalled();
+    });
+  });
+
   describe('MQTT Message Handler', () => {
     test("Without Response - should generate alexaErrorResponse", async () => {
       alexaLocal(options);
@@ -166,9 +298,29 @@ describe('alexaLocal', () => {
       // Call the captured callback
       emitCallback();
 
-      expect(mockClient.publish).toHaveBeenCalledWith("response/testUser/1", "{\"event\":{\"header\":{\"name\":\"ErrorResponse\",\"namespace\":\"Alexa\",\"payloadVersion\":\"3\",\"messageId\":\"1cb7b217-3c2d-40e3-ab3d-fb66fb8bca2f\"},\"payload\":{\"type\":\"INVALID_DIRECTIVE\",\"message\":\"No listener for directive\"}}}");
+      const [responseTopic, body] = mockClient.publish.mock.calls[0];
+      expect(responseTopic).toBe("response/testUser/1");
+      expect(JSON.parse(body).event.payload).toEqual({ type: "INTERNAL_ERROR", message: "No response from Homebridge" });
       expect(options.log.error).toHaveBeenCalledWith("ERROR Response", JSON.stringify(message1));
       expect(options.log.error).toHaveBeenCalledTimes(1);
+    });
+
+    test("deviceCleanup - rejected endpoint is not emitted and gets an error response", async () => {
+      const validateEndpoint = jest.fn(() => false);
+      alexaLocal({ ...options, validateEndpoint });
+      const connectHandler = mockClient.on.mock.calls[0][1];
+      connectHandler();
+      mockClient.publish.mockClear();
+      options.eventBus.emit.mockClear();
+      const messageHandler = mockClient.on.mock.calls.filter(
+        (call) => call[0] === "message"
+      ).pop()[1];
+
+      messageHandler("command/testUser/1", JSON.stringify(message1));
+
+      expect(validateEndpoint).toHaveBeenCalledWith(message1);
+      expect(options.eventBus.emit).not.toHaveBeenCalled();
+      expect(mockClient.publish).toHaveBeenCalledWith("response/testUser/1", expect.stringContaining("ErrorResponse"));
     });
 
     test("With Response", async () => {
