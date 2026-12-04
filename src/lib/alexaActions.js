@@ -7,10 +7,8 @@ var debugCamera = require('debug')('alexa:camera:form');
 var debugMessages = require('debug')('alexa:camera:messages');
 var alexaLocal = require('./alexaLocal.js');
 var CameraSessions = require('./camera/sessions.js').CameraSessions;
-var HapCameraStream = require('./camera/hapStream.js').HapCameraStream;
-var TierCameraStream = require('./camera/tierStream.js').TierCameraStream;
-var CameraError = require('./camera/errors.js').CameraError;
-var cameraBridge = require('./camera/bridge.js');
+var cameraUtils = require('./camera/cameraUtils.js');
+var CameraError = cameraUtils.CameraError;
 const process = require('process');
 const { Buffer } = require('buffer');
 
@@ -520,7 +518,7 @@ function getCameraSessions(options) {
     cameraSessions = new CameraSessions({
       log: options.log,
       createBridge: function (context) {
-        return cameraBridge.createBridge(Object.assign({ options: { iceServers: options.cameraIceServers } }, context));
+        return cameraUtils.createBridge(Object.assign({ options: { iceServers: options.cameraIceServers } }, context));
       },
       createStream: async function (camera) {
         const instance = homebridge.mdnsCache()[camera.deviceID];
@@ -528,8 +526,7 @@ function getCameraSessions(options) {
           throw new CameraError('ENDPOINT_UNREACHABLE', 'can\'t reach the camera\'s Homebridge: it may be stopped, or not running in insecure mode (-I)',
             'Homebridge ' + camera.deviceID + ' is not in the discovered instances');
         }
-        const Stream = camera.form === "tiers" ? TierCameraStream : HapCameraStream; // iOS 27 form, or classic
-        return new Stream({ host: instance.host, port: instance.port, pin: options.pin, camera: camera });
+        return cameraUtils.createStream({ host: instance.host, port: instance.port, pin: options.pin, camera: camera }); // iOS 27 form, or classic
       }
     });
   }

@@ -4,7 +4,7 @@
   "description": "Control your Homebridge devices with Amazon Alexa.",
   "main": "src/plugin.js",
   "scripts": {
-    "test": "jest --forceExit --detectOpenHandles --verbose=true  ",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js --forceExit --detectOpenHandles --verbose=true",
     "api": "documentation build plugin.js lib/alexaActions.js lib/alexaLocal.js lib/alexaMessages.js lib/alexaTranslator.js -f md --config docs/documentation.yml > docs/API.md",
     "document": "./gh-md-toc --hide-footer README.md ;./gh-md-toc --hide-footer Troubleshooting.md ;./gh-md-toc --hide-footer Installation.md; rm README.md.orig.* README.md.toc.* Troubleshooting.md.orig.* Troubleshooting.md.toc.* Installation.md.orig.* Installation.md.toc.*",
     "watch": "nodemon",
@@ -50,6 +50,7 @@
     "semver": "^7.6.3"
   },
   "dependencies": {
+    "@homebridge/camera-utils": "^4.0.0-beta.4",
     "axios": "^1.7.9",
     "bottleneck": "2.19.5",
     "debug": "4.4.3",
@@ -57,7 +58,7 @@
     "hap-node-client": "^0.2.9",
     "is-my-json-valid": "2.20.6",
     "mqtt": "5.15.0",
-    "werift": "0.28.0"
+    "werift": "0.29.2"
   },
   "author": "NorthernMan54",
   "license": "Apache-2.0",
