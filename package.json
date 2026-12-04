@@ -50,7 +50,7 @@
     "semver": "^7.6.3"
   },
   "dependencies": {
-    "@homebridge/camera-utils": "^4.0.0-beta.2",
+    "@homebridge/camera-utils": "^4.0.0-beta.3",
     "axios": "^1.7.9",
     "bottleneck": "2.19.5",
     "debug": "4.4.3",
