@@ -19,9 +19,9 @@ Echo Show ◀═════════════════ WebRTC (DTLS-SR
 | Discovery | `src/lib/parse/Service.js`, `Accessory.js` | First Camera RTP Stream Management service → endpoint with `Alexa.RTCSessionController` and `Alexa.EndpointHealth`, category `CAMERA`. Doorbell + camera → one `CAMERA`/`DOORBELL` endpoint keeping the doorbell's endpointId. `Camera` cookie holds the HAP iids. |
 | Directives | `src/lib/alexaActions.js` `alexaRTCSessionController` | Maps the three directives to `CameraSessions`, answers with the matching event or an `ErrorResponse`. |
 | Sessions | `src/lib/camera/sessions.js` | Answer within 5 s, max 4 at once, clean up on every exit. A session counts as connected when its WebRTC connection connects (Alexa doesn't send `SessionConnected`); one that never connects ends after 30 s, one whose WebRTC connection fails or closes ends at once, and one that stays disconnected (an Echo Show that lost its network) ends after 15 s, and one whose camera stops sending video ends after 10 s. |
-| HAP control | `src/lib/camera/hapStream.js` | One persistent HTTP connection per stream (HAP-NodeJS 2.4 needs it). Reads `Active` (insecure mode can't write it), reads audio codecs, starts and stops. |
-| Media | `src/lib/camera/bridge.js` | Decrypts camera SRTP, writes H.264 untouched to the WebRTC track, sends RTCP receiver reports to the camera. |
-| Audio | `bridge.js`, `src/lib/camera/transcoder.js` | Opus passed through; AAC-ELD (always 16 kHz) converted to Opus with ffmpeg-for-homebridge; otherwise video only. |
+| HAP control | `HapCameraStream`, from `@homebridge/camera-utils` | One persistent HTTP connection per stream (HAP-NodeJS 2.4 needs it). Reads `Active` (insecure mode can't write it), reads audio codecs, starts and stops. |
+| Media | `WebRTCBridge`, from `@homebridge/camera-utils`, set up for Alexa in `src/lib/camera/cameraUtils.js` (ICE servers and interface, H.264 level 4.1 cap, an Echo that can't decode) | Decrypts camera SRTP, writes H.264 untouched to the WebRTC track, sends RTCP receiver reports to the camera. |
+| Audio | `@homebridge/camera-utils` | Opus passed through; AAC-ELD (always 16 kHz) converted to Opus with ffmpeg-for-homebridge; otherwise video only. |
 
 ### iOS 27 cameras
 

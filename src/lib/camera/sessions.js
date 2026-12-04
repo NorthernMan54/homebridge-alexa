@@ -1,6 +1,6 @@
 // Tracks Alexa RTC sessions: each one pairs a HAP camera stream with a media bridge.
 const debug = require('debug')('alexa:camera:session');
-const { CameraError } = require('./errors.js');
+const { CameraError, UNREACHABLE_HINT } = require('./cameraUtils.js');
 
 const ANSWER_TIMEOUT = 5000; // Alexa needs the SDP answer within 6 seconds of the offer
 const CONNECT_TIMEOUT = 30000; // An answered session whose WebRTC connection never comes up is torn down
@@ -85,7 +85,7 @@ class CameraSessions {
       if (!session.connected) {
         session.timer = setTimeout(() => {
           this._report(camera, `Alexa didn't connect within ${Math.round(this.connectTimeout / 1000)} s`,
-            'Alexa couldn\'t reach this host over UDP: check your router allows outbound UDP, or add a TURN server (cameraIceServers)');
+            UNREACHABLE_HINT);
           this.end(sessionId);
         }, this.connectTimeout);
         session.timer.unref();

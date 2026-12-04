@@ -3,9 +3,17 @@
 //   node alexa-sim.js [host:port] [seconds]
 'use strict';
 const { RTCPeerConnection, RTCRtpCodecParameters } = require('werift');
-const { HapCameraStream } = require('../../src/lib/camera/hapStream.js');
-const { TierCameraStream } = require('../../src/lib/camera/tierStream.js');
-const { createBridge, isKeyframe, h264StreamInfo } = require('../../src/lib/camera/bridge.js');
+const { createBridge, createStream } = require('../../src/lib/camera/cameraUtils.js');
+
+// The level of an H.264 SPS and whether a payload is an IDR slice, alone or in a STAP-A or the first FU-A fragment
+function h264StreamInfo(payload) {
+  const sps = (payload[0] & 0x1f) === 7 ? 0 : (payload[0] & 0x1f) === 24 && (payload[3] & 0x1f) === 7 ? 3 : -1;
+  return sps >= 0 && payload.length > sps + 3 ? { profile: payload[sps + 1], level: payload[sps + 3] } : undefined;
+}
+function isKeyframe(payload) {
+  const type = payload[0] & 0x1f;
+  return type === 5 || (type === 28 && (payload[1] & 0x80) !== 0 && (payload[1] & 0x1f) === 5) || (type === 24 && (payload[3] & 0x1f) === 5);
+}
 
 const [HOST, PORT] = (process.argv[2] || '127.0.0.1:51900').split(':');
 const SECONDS = Number(process.argv[3] || 6);
@@ -68,10 +76,9 @@ async function main() {
 
   // The plugin side
   const camera = await cameraIids();
-  const Stream = camera.form === 'tiers' ? TierCameraStream : HapCameraStream;
   log('camera form:', camera.form || 'classic');
-  const stream = new Stream({ host: HOST, port: Number(PORT), pin: '031-45-154', camera: Object.assign({ name: 'Test' }, camera) });
-  const bridge = createBridge({ sessionId: 'sim', stream, log, options: { hostOnly: !process.env.STUN, video: { width: 640, height: 360, fps: 15, bitrate: 500 } } });
+  const stream = createStream({ host: HOST, port: Number(PORT), pin: '031-45-154', camera: Object.assign({ name: 'Test' }, camera) });
+  const bridge = createBridge({ sessionId: 'sim', stream, log, options: { hostOnly: !process.env.STUN } });
   bridge.onConnectionState((state) => state === 'stalled' && log('bridge: camera stopped streaming, view would be ended'));
   const tOffer = Date.now();
   const answer = await bridge.answer(offer);

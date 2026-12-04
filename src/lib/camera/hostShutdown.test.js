@@ -7,11 +7,9 @@ const http = require('http');
 const process = require('process');
 const dgram = require('dgram');
 const { RTCPeerConnection, RTCRtpCodecParameters, RtpHeader, SrtpSession } = require('werift');
-const tlv = require('./tlv.js');
-const { HapCameraStream } = require('./hapStream.js');
+const { spawnSync } = require('child_process');
 const { CameraSessions } = require('./sessions.js');
-const { createBridge } = require('./bridge.js');
-const { findFfmpeg } = require('./transcoder.js');
+const { createBridge, createStream, tlv } = require('./cameraUtils.js');
 
 const PIN = '031-45-154';
 const IIDS = { name: 'Driveway', aid: 2, setup: 21, selected: 20 };
@@ -103,7 +101,7 @@ test('a live view ends cleanly when the camera\'s Homebridge shuts down mid-stre
   const { log, lines } = homebridgeLikeLogger();
   const sessions = new CameraSessions({
     log,
-    createStream: async (camera) => new HapCameraStream({ host: '127.0.0.1', port: host.port, pin: PIN, camera }),
+    createStream: async (camera) => createStream({ host: '127.0.0.1', port: host.port, pin: PIN, camera }),
     createBridge: (context) => createBridge(Object.assign({ options: { hostOnly: true, mediaTimeout: 600 } }, context)),
   });
   const uncaught = [];
@@ -132,15 +130,28 @@ test('a live view ends cleanly when the camera\'s Homebridge shuts down mid-stre
   await alexa.pc.close();
 }, 20000);
 
-const ffmpeg = findFfmpeg();
-const describeWithFfmpeg = ffmpeg && ffmpeg.fdk ? describe : describe.skip; // needs ffmpeg with libfdk_aac for the converter
+// The converter needs an ffmpeg with libfdk_aac (Homebridge's) and libopus
+function hasFfmpegWithFdk() {
+  let bundled;
+  try {
+    bundled = require('ffmpeg-for-homebridge');
+  } catch {
+    // none installed: try the PATH
+  }
+  return [bundled, 'ffmpeg'].filter(Boolean).some((binary) => {
+    const decoders = spawnSync(binary, ['-hide_banner', '-decoders'], { encoding: 'utf8', timeout: 5000 });
+    const encoders = spawnSync(binary, ['-hide_banner', '-encoders'], { encoding: 'utf8', timeout: 5000 });
+    return decoders.status === 0 && /\blibfdk_aac\b/.test(decoders.stdout) && /\blibopus\b/.test(encoders.stdout || '');
+  });
+}
+const describeWithFfmpeg = hasFfmpegWithFdk() ? describe : describe.skip;
 describeWithFfmpeg('homebridge-alexa restarting', () => {
   test('mid-view kills its ffmpeg at once and ends the camera stream', async () => {
   const host = await fakeCameraHost();
   const { log } = homebridgeLikeLogger();
   const sessions = new CameraSessions({
     log,
-    createStream: async (camera) => new HapCameraStream({ host: '127.0.0.1', port: host.port, pin: PIN, camera }),
+    createStream: async (camera) => createStream({ host: '127.0.0.1', port: host.port, pin: PIN, camera }),
     createBridge: (context) => createBridge(Object.assign({ options: { hostOnly: true } }, context)),
   });
   const alexa = alexaPeer();
@@ -148,7 +159,7 @@ describeWithFfmpeg('homebridge-alexa restarting', () => {
   const answer = await sessions.initiate({ sessionId: 's1', endpointId: 'ep1', camera: Object.assign({ audio: 23 }, IIDS), offer: alexa.pc.localDescription.sdp });
   await alexa.pc.setRemoteDescription({ type: 'answer', sdp: answer });
   await wait(1000);
-  const converter = sessions.sessions.get('s1').bridge.transcoder.process; // AAC-ELD -> Opus
+  const converter = sessions.sessions.get('s1').bridge.bridge.audioConverter.process; // AAC-ELD -> Opus
   expect(converter.exitCode).toBeNull(); // running
   const exited = new Promise((resolve) => converter.on('exit', resolve));
 
