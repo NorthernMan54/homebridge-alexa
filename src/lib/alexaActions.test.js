@@ -307,8 +307,8 @@ describe('ReportState', () => {
       // console.log(JSON.stringify(callback.mock.calls[0][1], null, 2));
       expect(callback).toHaveBeenCalled();
       expect(context.log).toHaveBeenCalledTimes(0);
-      expect(context.log.error).toHaveBeenCalledTimes(1);
-      expect(context.log.error).toHaveBeenCalledWith("Error: Device not responding, scheduling delete report", "Njk6NjI6Qjc6QUU6Mzg6RDQtRGVmYXVsdCBNb2RlbC1OUkNIS0IgLSBMYUNyb3NzZS1UWDE0MVctQmFja3lhcmQtMDAwMDAwOEEtMDAwMC0xMDAwLTgwMDAtMDAyNkJCNzY1Mjkx");
+      // No discovery has run in this suite, so no delete report is scheduled (see reportDeviceError tests below)
+      expect(context.log.error).toHaveBeenCalledTimes(0);
       const response = callback.mock.calls[0][1];
       expect(response.event.header.name).toBe('ErrorResponse');
       expect(response.event.payload.type).toBe('ENDPOINT_UNREACHABLE');
@@ -534,5 +534,48 @@ describe('validateEndpoint (deviceCleanup)', () => {
     expect(validate.call(context, m)).toBe(false);
     expect(reportDeviceError).toHaveBeenCalledWith(m, 'Unknown device');
     expect(context.log.warn).toHaveBeenCalled();
+  });
+});
+
+describe('reportDeviceError (deviceCleanup)', () => {
+  // Load reportDeviceError in isolation, injecting the known endpoint set and the pending report state
+  function loadReportDeviceError(knownEndpointIds, pendingErrors, sendDeleteReport) {
+    const content = fs.readFileSync(path.join(__dirname, 'alexaActions.js'), 'utf8');
+    const start = content.indexOf('function reportDeviceError');
+    const end = content.indexOf('function sendDeleteReport', start);
+    const source = content.substring(start, end);
+    return new Function('knownEndpointIds', 'pendingErrors', 'sendDeleteReport', 'debug',
+      `let errorReportTimer = null;\n${source}\nreturn reportDeviceError;`)(knownEndpointIds, pendingErrors, sendDeleteReport, () => { });
+  }
+
+  const msg = { directive: { header: { name: 'ReportState' }, endpoint: { endpointId: 'device-1' } } };
+  let context, pendingErrors;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    pendingErrors = new Set();
+    context = { log: { error: jest.fn() } };
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  test('schedules nothing before the first discovery has completed', () => {
+    const sendDeleteReport = jest.fn();
+    loadReportDeviceError(new Set(), pendingErrors, sendDeleteReport).call(context, msg);
+    jest.advanceTimersByTime(31000);
+    expect(pendingErrors.size).toBe(0);
+    expect(sendDeleteReport).not.toHaveBeenCalled();
+    expect(context.log.error).not.toHaveBeenCalled();
+  });
+
+  test('schedules a delete report once discovery has completed', () => {
+    const sendDeleteReport = jest.fn();
+    loadReportDeviceError(new Set(['other']), pendingErrors, sendDeleteReport).call(context, msg);
+    expect(pendingErrors.has('device-1')).toBe(true);
+    expect(context.log.error).toHaveBeenCalledWith('Error: Device not responding, scheduling delete report', 'device-1');
+    jest.advanceTimersByTime(31000);
+    expect(sendDeleteReport).toHaveBeenCalledTimes(1);
   });
 });
