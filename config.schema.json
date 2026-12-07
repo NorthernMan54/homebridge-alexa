@@ -246,6 +246,23 @@
         "type": "boolean",
         "placeholder": false,
         "description": "Enables Smoke, Carbon Monoxide and Leak sensors to be published to Alexa as Contact Sensors. This allows these sensors to trigger Alexa routines when used with the 'Routines' option. Defaults to false."
+      },
+      "inbound": {
+        "title": "Enable Duplex Inbound Sync (Alexa -> HomeKit)",
+        "type": "boolean",
+        "default": false,
+        "description": "Automatically imports Alexa-only Smart Home devices (Thermostats, AC, Fans, Lights, Outlets) into Apple HomeKit via Amazon's GraphQL API with zero-config echo-loop prevention."
+      },
+      "amazonDomain": {
+        "title": "Amazon Account Domain (Duplex Inbound)",
+        "type": "string",
+        "default": "amazon.com",
+        "description": "Regional Amazon domain (e.g. amazon.com, amazon.ca, amazon.co.uk, amazon.com.au, amazon.de)."
+      },
+      "acceptLanguage": {
+        "title": "Amazon Locale (Duplex Inbound)",
+        "type": "string",
+        "default": "en-US"
       }
     }
   },
@@ -300,7 +317,7 @@
             "title": "UserName",
             "description": "username of Homebridge instance you want to ignore",
             "type": "string",
-	    "placeholder": "Enter homebridge username..."
+            "placeholder": "Enter homebridge username..."
           }
         }
       ]

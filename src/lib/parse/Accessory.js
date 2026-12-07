@@ -116,7 +116,12 @@ Accessory.prototype.toAlexa = function (context) {
     const service = this.services[index];
     if ((this.television && service.service === "Speaker") || service.service === "Television" || service.service === "Input Source") {
       // Skip television accessories
-    } else if (service.name === "Alexa" && service.service === "Contact Sensor" && service.info.Manufacturer === "homebridge-alexa") {
+    } else if (
+      (service.name === "Alexa" && service.service === "Contact Sensor" && service.info.Manufacturer === "homebridge-alexa") ||
+      this.info?.Manufacturer === "homebridge-alexa-inbound" ||
+      String(this.info?.SerialNumber || "").startsWith("ALX-IN-") ||
+      String(this.info?.SerialNumber || "").startsWith("TWIN-")
+    ) {
       // Skip the Alexa contact sensors made by the plugin
     } else {
       var alexa = service.toAlexa(context);
