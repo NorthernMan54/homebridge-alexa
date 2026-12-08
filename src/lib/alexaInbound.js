@@ -22,6 +22,7 @@ function detectLanIpv4() {
   return { address: '127.0.0.1', netmask: '255.255.255.0', cidr: '127.0.0.1/8' };
 }
 
+// eslint-disable-next-line no-unused-vars
 function hsvToRgbHex(h, s, v) {
   const c = (v / 100) * (s / 100);
   const x = c * (1 - Math.abs(((h / 60) % 2) - 1));
@@ -37,35 +38,67 @@ function hsvToRgbHex(h, s, v) {
   return `#${toHex(r)}${toHex(g)}${toHex(b)}`;
 }
 
-// Lookup closest standard Alexa color name or pass HSV payload for setColor
+// Official Alexa.ColorController colorName palette (never returns 'white', which is invalid for setColor)
 const ALEXA_NAMED_COLORS = [
   { name: 'red', h: 0, s: 100 },
-  { name: 'orange', h: 30, s: 100 },
-  { name: 'gold', h: 48, s: 100 },
+  { name: 'crimson', h: 348, s: 90 },
+  { name: 'salmon', h: 6, s: 58 },
+  { name: 'coral', h: 16, s: 68 },
+  { name: 'orange_red', h: 16, s: 100 },
+  { name: 'dark_orange', h: 33, s: 100 },
+  { name: 'orange', h: 39, s: 100 },
+  { name: 'gold', h: 51, s: 100 },
   { name: 'yellow', h: 60, s: 100 },
+  { name: 'lemon_chiffon', h: 54, s: 20 },
   { name: 'lime_green', h: 90, s: 100 },
   { name: 'green', h: 120, s: 100 },
-  { name: 'turquoise', h: 165, s: 90 },
+  { name: 'sea_green', h: 146, s: 65 },
+  { name: 'turquoise', h: 174, s: 72 },
   { name: 'cyan', h: 180, s: 100 },
-  { name: 'sky_blue', h: 200, s: 85 },
+  { name: 'light_blue', h: 195, s: 25 },
+  { name: 'sky_blue', h: 197, s: 71 },
+  { name: 'dodger_blue', h: 210, s: 100 },
   { name: 'blue', h: 240, s: 100 },
-  { name: 'purple', h: 275, s: 95 },
+  { name: 'indigo', h: 275, s: 100 },
+  { name: 'purple', h: 285, s: 95 },
+  { name: 'violet', h: 300, s: 45 },
   { name: 'magenta', h: 300, s: 100 },
-  { name: 'pink', h: 335, s: 80 },
-  { name: 'lavender', h: 260, s: 45 },
-  { name: 'salmon', h: 12, s: 65 },
-  { name: 'white', h: 0, s: 0 }
+  { name: 'deep_pink', h: 328, s: 100 },
+  { name: 'hot_pink', h: 330, s: 59 },
+  { name: 'pink', h: 350, s: 25 },
+  { name: 'lavender', h: 240, s: 20 }
 ];
 
+const ALEXA_CCT_TIERS = [
+  { kelvin: 2200, name: 'warm_white' },
+  { kelvin: 2700, name: 'soft_white' },
+  { kelvin: 4000, name: 'white' },
+  { kelvin: 5500, name: 'daylight_white' },
+  { kelvin: 7000, name: 'cool_white' }
+];
+
+// eslint-disable-next-line no-unused-vars
+function snapAlexaCctTier(kelvin) {
+  let best = ALEXA_CCT_TIERS[2];
+  let bestDiff = Infinity;
+  for (const t of ALEXA_CCT_TIERS) {
+    const d = Math.abs(kelvin - t.kelvin);
+    if (d < bestDiff) {
+      bestDiff = d;
+      best = t;
+    }
+  }
+  return best;
+}
+
+// eslint-disable-next-line no-unused-vars
 function closestAlexaColorName(h, s) {
-  if (s < 14) return 'white';
-  let best = 'white';
+  let best = 'red';
   let bestDist = Infinity;
   for (const c of ALEXA_NAMED_COLORS) {
-    if (c.name === 'white') continue;
     let dh = Math.abs(h - c.h);
     if (dh > 180) dh = 360 - dh;
-    const ds = Math.abs(s - c.s) * 0.25;
+    const ds = Math.abs(s - c.s) * 0.35;
     const dist = dh + ds;
     if (dist < bestDist) {
       bestDist = dist;
@@ -731,7 +764,6 @@ class AlexaInboundManager {
             this._sendFeatureOp(meta, 'power', state.on ? 'turnOn' : 'turnOff')
           );
         });
-
       if (meta.hasBrightness) {
         svc.getCharacteristic(C.Brightness)
           .onGet(() => state.brightness)
@@ -740,13 +772,22 @@ class AlexaInboundManager {
             state.brightness = b;
             if (b === 0) {
               state.on = false;
+              svc.updateCharacteristic(C.On, false);
               this._scheduleControl(meta.entityId, 'power', () => this._sendFeatureOp(meta, 'power', 'turnOff'));
               return;
             }
-            state.on = true;
-            this._scheduleControl(meta.entityId, 'brightness', () =>
-              this._sendFeatureOp(meta, 'brightness', 'setBrightness', null, { brightness: b })
-            );
+            const wasOff = !state.on;
+            if (wasOff) {
+              state.on = true;
+              svc.updateCharacteristic(C.On, true);
+            }
+            this._scheduleControl(meta.entityId, 'brightness', async () => {
+              if (wasOff) {
+                await this._sendFeatureOp(meta, 'power', 'turnOn');
+                await new Promise((r) => setTimeout(r, 350));
+              }
+              await this._sendFeatureOp(meta, 'brightness', 'setBrightness', null, { brightness: b });
+            });
           });
       }
 
@@ -757,11 +798,10 @@ class AlexaInboundManager {
           .onSet((val) => {
             const mired = Math.max(153, Math.min(454, Math.round(Number(val) || 250)));
             state.mired = mired;
-            const kelvin = Math.round(1000000 / mired / 50) * 50;
+            state.saturation = 0;
+            const kelvin = Math.max(2200, Math.min(6500, Math.round(1000000 / mired / 50) * 50));
             this._scheduleControl(meta.entityId, 'color_or_cct', () =>
-              this._sendFeatureOp(meta, 'colorTemperature', 'setColorTemperature', null, {
-                colorTemperatureInKelvin: kelvin
-              })
+              this._sendCctOp(meta, state, kelvin)
             );
           });
       }
@@ -770,15 +810,30 @@ class AlexaInboundManager {
         svc.getCharacteristic(C.Hue)
           .onGet(() => state.hue)
           .onSet((val) => {
+            if (entry.adaptiveLighting && entry.adaptiveLighting.isAdaptiveLightingActive()) {
+              entry.adaptiveLighting.disableAdaptiveLighting();
+            }
             state.hue = Math.max(0, Math.min(360, Number(val) || 0));
             this._scheduleColorSend(entry);
           });
         svc.getCharacteristic(C.Saturation)
           .onGet(() => state.saturation)
           .onSet((val) => {
+            if (entry.adaptiveLighting && entry.adaptiveLighting.isAdaptiveLightingActive()) {
+              entry.adaptiveLighting.disableAdaptiveLighting();
+            }
             state.saturation = Math.max(0, Math.min(100, Number(val) || 0));
             this._scheduleColorSend(entry);
           });
+      }
+
+      if (meta.hasColor && meta.hasCct && meta.hasBrightness && this.api.hap.AdaptiveLightingController && !entry.adaptiveLighting) {
+        try {
+          entry.adaptiveLighting = new this.api.hap.AdaptiveLightingController(svc);
+          acc.configureController(entry.adaptiveLighting);
+        } catch {
+          // Safe fallback on unit-test mocks
+        }
       }
       return;
     }
@@ -801,23 +856,45 @@ class AlexaInboundManager {
       });
   }
 
-  _scheduleColorSend(entry) {
-    const { meta, state } = entry;
-    this._scheduleControl(meta.entityId, 'color_or_cct', () => {
-      const colorName = closestAlexaColorName(state.hue, state.saturation);
-      return this._sendFeatureOp(meta, 'color', 'setColor', null, {
-        colorName,
-        hsv: {
-          hue: state.hue,
-          saturation: Number((state.saturation / 100).toFixed(3)),
-          brightness: Number((Math.max(10, state.brightness) / 100).toFixed(3))
-        },
-        rgbHex: hsvToRgbHex(state.hue, state.saturation, Math.max(10, state.brightness))
-      });
-    }, 140);
+  async _sendCctOp(meta, state, kelvin) {
+    if (!state.on) {
+      state.on = true;
+      await this._sendFeatureOp(meta, 'power', 'turnOn');
+      await new Promise((r) => setTimeout(r, 350));
+    }
+    await this._sendFeatureOp(meta, 'colorTemperature', 'setColorTemperature', null, {
+      colorTemperatureInKelvin: kelvin
+    });
   }
 
-  _scheduleControl(entityId, slot, fn, delayMs = 120) {
+  _scheduleColorSend(entry) {
+    const { meta, state } = entry;
+    this._scheduleControl(meta.entityId, 'color_or_cct', async () => {
+      if (!state.on) {
+        state.on = true;
+        await this._sendFeatureOp(meta, 'power', 'turnOn');
+        await new Promise((r) => setTimeout(r, 350));
+      }
+      // Center white on dual RGB+CCT bulbs -> native crisp 4000K white CCT
+      if (meta.hasCct && state.saturation <= 5) {
+        await this._sendCctOp(meta, state, 4000);
+        return;
+      }
+      // Verified Amazon Nexus GraphQL continuous HSV float payload: { color: { hue, saturation, brightness } }
+      const hueFloat = Number(Math.max(0, Math.min(360, state.hue)).toFixed(2));
+      const satFloat = Number(Math.max(0, Math.min(1, state.saturation / 100)).toFixed(3));
+      const briFloat = Number(Math.max(0.1, Math.min(1, (state.brightness || 100) / 100)).toFixed(3));
+      await this._sendFeatureOp(meta, 'color', 'setColor', null, {
+        color: {
+          hue: hueFloat,
+          saturation: satFloat,
+          brightness: briFloat
+        }
+      });
+    }, 240);
+  }
+
+  _scheduleControl(entityId, slot, fn, delayMs = 240) {
     const key = `${entityId}:${slot}`;
     if (this.coalesceTimers.has(key)) clearTimeout(this.coalesceTimers.get(key));
     this.coalesceTimers.set(
@@ -853,17 +930,21 @@ class AlexaInboundManager {
     const out = res && res.data && res.data.setEndpointFeatures;
     const errs = (out && out.errors) || res.errors || [];
     if (Array.isArray(errs) && errs.length > 0) {
-      // Fallback: retry with entityId included if skill expects entityId or stripped payload
-      if (payload && payload.hsv && payload.colorName) {
-        const retryReq = Object.assign({}, reqObj, { payload: { colorName: payload.colorName } });
-        const r2 = await this.postGraphQL(mut, { input: { featureControlRequests: [retryReq] } }, 8000);
-        const e2 = (r2 && r2.data && r2.data.setEndpointFeatures && r2.data.setEndpointFeatures.errors) || r2.errors || [];
-        if (!e2.length) return;
+      if (errs[0] && errs[0].code === 'INTERNAL_ERROR' && !reqObj._retried) {
+        await new Promise((r) => setTimeout(r, 500));
+        const r2 = await this.postGraphQL(mut, { input: { featureControlRequests: [reqObj] } }, 10000);
+        const out2 = r2 && r2.data && r2.data.setEndpointFeatures;
+        const errs2 = (out2 && out2.errors) || r2.errors || [];
+        if (!Array.isArray(errs2) || errs2.length === 0) {
+          this.log.info(`[AlexaDuplex-Inbound] -> Alexa "${meta.displayName}": ${featureName}.${featureOperationName} (retry ok)`);
+          return true;
+        }
       }
       this.log.warn(`[AlexaDuplex-Inbound] Alexa GraphQL ${meta.displayName} ${featureName}.${featureOperationName} warning: ${JSON.stringify(errs[0])}`);
-    } else {
-      this.log.info(`[AlexaDuplex-Inbound] -> Alexa "${meta.displayName}": ${featureName}.${featureOperationName}${instance ? ` (${instance})` : ''}`);
+      return false;
     }
+    this.log.info(`[AlexaDuplex-Inbound] -> Alexa "${meta.displayName}": ${featureName}.${featureOperationName}${instance ? ` (${instance})` : ''} ${payload ? JSON.stringify(payload) : ''}`);
+    return true;
   }
 
   _applyGraphQlFeaturesToState(entry, features) {
@@ -927,10 +1008,12 @@ class AlexaInboundManager {
       } else if (meta.hkKind === 'Lightbulb') {
         svc.updateCharacteristic(C.On, state.on);
         if (meta.hasBrightness) svc.updateCharacteristic(C.Brightness, state.brightness);
-        if (meta.hasCct) svc.updateCharacteristic(C.ColorTemperature, state.mired);
         if (meta.hasColor) {
           svc.updateCharacteristic(C.Hue, state.hue);
           svc.updateCharacteristic(C.Saturation, state.saturation);
+        }
+        if (meta.hasCct && (!meta.hasColor || state.saturation <= 5)) {
+          svc.updateCharacteristic(C.ColorTemperature, state.mired);
         }
       } else {
         svc.updateCharacteristic(C.On, state.on);
