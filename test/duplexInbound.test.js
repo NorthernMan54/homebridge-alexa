@@ -184,7 +184,7 @@ describe('Duplex Inbound Sync & Zero-Loop Classifier', () => {
   });
 
   test('classifies Doorbells, Security Cameras, mmWave/Radar Human Presence, Motion, Locks, Blinds, AirPurifiers & Leak Alarms', () => {
-    const mgr = makeMgr();
+    const mgr = createMockManager();
     const out = new Set();
 
     const doorbell = mgr._shouldImportEndpoint({

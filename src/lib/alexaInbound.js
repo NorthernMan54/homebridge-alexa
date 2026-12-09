@@ -1,5 +1,7 @@
 'use strict';
 
+const { Buffer } = require('buffer');
+
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
