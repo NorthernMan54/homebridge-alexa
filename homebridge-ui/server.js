@@ -4,43 +4,65 @@
 const fs = require('fs');
 const path = require('path');
 
+function readAlexaDuplexInventory(storagePath) {
+  const invPath = path.join(storagePath || '', 'persist', 'alexa-duplex-inventory.json');
+  const authPath = path.join(storagePath || '', 'persist', 'alexa-inbound-auth.json');
+  let inventory = { updatedAt: null, outboundCount: 0, inbound: [], filtered: [] };
+  if (storagePath && fs.existsSync(invPath)) {
+    try {
+      inventory = JSON.parse(fs.readFileSync(invPath, 'utf8'));
+    } catch {
+      // Ignore unreadable cache
+    }
+  }
+  return {
+    authLinked: Boolean(storagePath && fs.existsSync(authPath)),
+    ...inventory
+  };
+}
+
 let HomebridgePluginUiServer;
 try {
   ({ HomebridgePluginUiServer } = require('@homebridge/plugin-ui-utils'));
 } catch {
-  const candidates = [
-    path.resolve(process.execPath, '..', '..', 'lib', 'node_modules', 'homebridge-config-ui-x', 'node_modules', '@homebridge', 'plugin-ui-utils'),
-    '/opt/homebridge/lib/node_modules/homebridge-config-ui-x/node_modules/@homebridge/plugin-ui-utils',
-    '/usr/local/lib/node_modules/homebridge-config-ui-x/node_modules/@homebridge/plugin-ui-utils'
-  ];
-  const found = candidates.find((c) => fs.existsSync(c));
-  ({ HomebridgePluginUiServer } = require(found || '@homebridge/plugin-ui-utils'));
+  HomebridgePluginUiServer = null;
 }
 
-class AlexaDuplexUiServer extends HomebridgePluginUiServer {
-  constructor() {
-    super();
-    this.onRequest('/duplex-inventory', this.getDuplexInventory.bind(this));
-    this.ready();
+if (HomebridgePluginUiServer) {
+  class AlexaDuplexUiServer extends HomebridgePluginUiServer {
+    constructor() {
+      super();
+      this.onRequest('/duplex-inventory', async () => readAlexaDuplexInventory(this.homebridgeStoragePath));
+      this.ready();
+    }
   }
+  (() => new AlexaDuplexUiServer())();
+} else {
+  // Native zero-dependency Homebridge UI v4/v5 child_process.fork IPC handler
+  const storagePath = process.env.HOMEBRIDGE_STORAGE_PATH || '/var/lib/homebridge';
+  const handlers = {
+    '/duplex-inventory': async () => readAlexaDuplexInventory(storagePath)
+  };
 
-  async getDuplexInventory() {
-    const storagePath = this.homebridgeStoragePath || '';
-    const invPath = path.join(storagePath, 'persist', 'alexa-duplex-inventory.json');
-    const authPath = path.join(storagePath, 'persist', 'alexa-inbound-auth.json');
-    let inventory = { updatedAt: null, outboundCount: 0, inbound: [], filtered: [] };
-    if (storagePath && fs.existsSync(invPath)) {
+  process.on('message', async (msg) => {
+    if (!msg || typeof msg !== 'object') return;
+    if (msg.action === 'request' && msg.payload) {
+      const { id, path: reqPath, body } = msg.payload;
+      const fn = handlers[reqPath];
       try {
-        inventory = JSON.parse(fs.readFileSync(invPath, 'utf8'));
-      } catch {
-        // Ignore malformed cache file
+        const data = fn ? await fn(body) : { error: 'Unknown route' };
+        if (process.send) {
+          process.send({ action: 'response', payload: { id, data } });
+        }
+      } catch (err) {
+        if (process.send) {
+          process.send({ action: 'error', payload: { id, message: err.message } });
+        }
       }
     }
-    return {
-      authLinked: Boolean(storagePath && fs.existsSync(authPath)),
-      ...inventory
-    };
+  });
+
+  if (process.send) {
+    process.send({ action: 'ready' });
   }
 }
-
-(() => new AlexaDuplexUiServer())();
