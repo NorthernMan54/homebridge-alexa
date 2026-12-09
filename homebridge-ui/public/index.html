@@ -346,8 +346,15 @@
       }
 
       document.getElementById('open3dSandboxBtn').addEventListener('click', async () => {
+        if (!inv.sandbox || !inv.sandbox.enabled) {
+          const res = await homebridge.request('/toggle-3d-sandbox', { enable: true });
+          inv.sandbox = res;
+          document.getElementById('open3dSandboxBtn').textContent = 'Open 3D Sandbox (:' + (res.port || 8589) + ')';
+          homebridge.toast.success('Enabled isolated Alexa3DShowcase Child Bridge! Restart Homebridge once to launch :8589.');
+          return;
+        }
         const host = (window.location && window.location.hostname) ? window.location.hostname : 'localhost';
-        window.open('http://' + host + ':8589', '_blank', 'noopener');
+        window.open('http://' + host + ':' + (inv.sandbox.port || 8589), '_blank', 'noopener');
       });
       document.getElementById('toggleSchemaBtn').addEventListener('click', () => {
         schemaVisible = !schemaVisible;
@@ -374,6 +381,11 @@
         inv = await homebridge.request('/duplex-inventory');
       } catch (_) {}
 
+      if (inv.sandbox && inv.sandbox.enabled) {
+        document.getElementById('open3dSandboxBtn').textContent = 'Open 3D Sandbox (:' + (inv.sandbox.port || 8589) + ')';
+      } else {
+        document.getElementById('open3dSandboxBtn').textContent = '+ Enable 3D Sandbox';
+      }
       const badge = document.getElementById('authBadge');
       badge.className = 'status-pill' + (inv.authLinked ? ' ok' : '');
       badge.innerHTML = '<span class="status-dot"></span><span>' + (inv.authLinked ? 'Amazon GraphQL Live' : 'Ready for Auth') + '</span>';
