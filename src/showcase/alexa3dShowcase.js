@@ -17,6 +17,7 @@ const DEFAULT_ASH_21_DEVICES = [
   { id: 'alx_thermostat',  name: 'ASH Split Thermostat',  room: 'Bedroom',     kind: 'thermostat',      hapService: 'Thermostat',           active: true, hvacMode: 'cool', currentTemp: 22, targetTemp: 20, pos3d: [-4.6, 2.2, -4.6] },
   { id: 'alx_blinds',      name: 'ASH Window Blinds',     room: 'Study',       kind: 'blind',           hapService: 'WindowCovering',       open: true, position: 75, pos3d: [1.5, 1.8, 1.7] },
   { id: 'alx_garage',      name: 'ASH Garage Door',       room: 'Garage',      kind: 'garage',          hapService: 'GarageDoorOpener',     open: false, position: 0, pos3d: [4.3, 1.6, 1.8] },
+  { id: 'alx_gate',        name: 'ASH Entrance Gate',     room: 'Driveway',    kind: 'gate',            hapService: 'GarageDoorOpener',     hapNote: 'uses GarageDoorOpener', open: false, position: 0, pos3d: [4.3, 1.35, 9.5] },
   { id: 'alx_front_lock',  name: 'ASH Front Deadbolt',    room: 'Entrance',    kind: 'lock',            hapService: 'LockMechanism',        locked: true, pos3d: [-0.2, 1.2, 1.8] },
   { id: 'alx_alarm',       name: 'ASH Security System',   room: 'Whole Home',  kind: 'security',        hapService: 'SecuritySystem',       mode: 'disarmed', stateCode: 3, pos3d: [0.5, 1.5, 1.7] },
   { id: 'alx_sprinkler',   name: 'ASH Lawn Sprinkler',    room: 'Front Lawn',  kind: 'valve',           hapService: 'Valve',                active: false, pos3d: [-3.2, 0.4, 5.4] },
@@ -173,7 +174,7 @@ class Alexa3DShowcasePlatform extends EventEmitter {
       svc.getCharacteristic(C.TargetTemperature).onSet((v) => apply({ targetTemp: Number(v) }));
     } else if (dev.kind === 'blind') {
       svc.getCharacteristic(C.TargetPosition).onSet((v) => apply({ position: Number(v), open: Number(v) > 3 }));
-    } else if (dev.kind === 'garage') {
+    } else if ((d(ev.kind === 'garage' || ev.kind === 'gate') || dev.kind === 'gate')) {
       svc.getCharacteristic(C.TargetDoorState).onSet((v) => apply({ open: Number(v) === 0, position: Number(v) === 0 ? 100 : 0 }));
     } else if (dev.kind === 'lock') {
       svc.getCharacteristic(C.LockTargetState).onSet((v) => apply({ locked: Number(v) === 1 }));
@@ -217,7 +218,7 @@ class Alexa3DShowcasePlatform extends EventEmitter {
       svc.updateCharacteristic(C.CurrentPosition, dev.position || 0);
       svc.updateCharacteristic(C.TargetPosition, dev.position || 0);
       svc.updateCharacteristic(C.PositionState, 2);
-    } else if (dev.kind === 'garage') {
+    } else if ((d(ev.kind === 'garage' || ev.kind === 'gate') || dev.kind === 'gate')) {
       svc.updateCharacteristic(C.CurrentDoorState, dev.open ? 0 : 1);
       svc.updateCharacteristic(C.TargetDoorState, dev.open ? 0 : 1);
     } else if (dev.kind === 'lock') {
