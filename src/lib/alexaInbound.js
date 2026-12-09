@@ -507,9 +507,32 @@ class AlexaInboundManager {
     const minSpeed = rawMin !== undefined ? rawMin : 1;
     const maxSpeed = rawMax !== undefined ? rawMax : 100;
 
+    const ovMap = (this.config && this.config.inboundOverrides && typeof this.config.inboundOverrides === 'object')
+      ? this.config.inboundOverrides
+      : {};
+    const ov = ovMap[entityId] || ovMap[item.id || endpointId] || null;
+    if (ov && ov.exclude === true) {
+      return { import: false, reason: 'user_excluded_override', rawName, primaryCat, entityId };
+    }
+    if (ov && ov.hkKind && ov.hkKind !== 'Auto') {
+      hkKind = String(ov.hkKind);
+    }
+    if (ov && ov.displayName && String(ov.displayName).trim()) {
+      displayName = String(ov.displayName).trim();
+    }
+
+    const disabledCats = Array.isArray(this.config && this.config.inboundDisabledCategories)
+      ? new Set(this.config.inboundDisabledCategories.map((c) => String(c).trim()))
+      : new Set();
+    const isSensorKind = /Sensor$/i.test(hkKind);
+    if (disabledCats.has(hkKind) || (isSensorKind && disabledCats.has('Sensors'))) {
+      return { import: false, reason: `disabled_category:${hkKind}`, rawName, primaryCat, entityId };
+    }
+
     return {
       import: true,
       meta: {
+        hasUserOverride: Boolean(ov && ((ov.hkKind && ov.hkKind !== 'Auto') || ov.displayName)),
         entityId,
         endpointId: item.id || endpointId,
         applianceId: la.applianceId || endpointId,
@@ -695,6 +718,8 @@ class AlexaInboundManager {
       }
     }
     this.log.info(`[AlexaDuplex-Inbound] Purged ${purged}/${ghosts.length} '3D Digital Twin Sandbox' ghost(s) from Alexa!`);
+
+    this._buildAndWriteUiSnapshot(items, outboundIds);
   }
 
   _ensureHomeKitAccessory(meta) {
@@ -1628,6 +1653,58 @@ class AlexaInboundManager {
       }
     } catch {
       // Ignore non-fatal characteristic cleanup error
+    }
+  }
+
+  _buildAndWriteUiSnapshot(items, outboundIds) {
+    try {
+      const uiInbound = [];
+      const uiFiltered = [];
+      for (const item of (items || [])) {
+        const verdict = this._shouldImportEndpoint(item, outboundIds);
+        if (!verdict.import) {
+          const fName = (item.friendlyNameObject && item.friendlyNameObject.value && item.friendlyNameObject.value.text) ||
+            (item.legacyAppliance && item.legacyAppliance.friendlyName) || '';
+          const fCat = (item.displayCategories && item.displayCategories.primary && item.displayCategories.primary.value) || 'OTHER';
+          const fId = (item.legacyAppliance && item.legacyAppliance.entityId) || item.id || '';
+          if (fName) {
+            uiFiltered.push({ id: fId, name: fName, sourceType: fCat, reason: verdict.reason });
+          }
+        } else {
+          const m = verdict.meta;
+          uiInbound.push({
+            id: m.entityId,
+            endpointId: m.endpointId,
+            rawName: m.rawName,
+            displayName: m.displayName,
+            manufacturer: m.manufacturer,
+            sourceType: m.primaryCat,
+            hkKind: m.hkKind,
+            hasUserOverride: Boolean(m.hasUserOverride),
+            caps: [
+              m.hasColor ? 'RGB' : null,
+              m.hasCct ? 'CCT' : null,
+              m.hasBrightness ? 'Dimmer' : null,
+              m.hasThermo ? 'HVAC' : null,
+              m.fanSpeedInstance ? 'Multi-Speed' : null,
+              m.hasMotion ? 'Motion' : null,
+              m.hasPresence ? 'Presence' : null,
+              m.hasCamera ? 'Snapshot' : null,
+              m.hasBattery ? 'Battery' : null
+            ].filter(Boolean)
+          });
+        }
+      }
+      const invPath = path.join(path.dirname(this.authFile), 'alexa-duplex-inventory.json');
+      fs.mkdirSync(path.dirname(invPath), { recursive: true });
+      fs.writeFileSync(invPath, JSON.stringify({
+        updatedAt: new Date().toISOString(),
+        outboundCount: outboundIds ? outboundIds.size : 0,
+        inbound: uiInbound,
+        filtered: uiFiltered
+      }, null, 2));
+    } catch {
+      // Ignore non-fatal UI snapshot write error
     }
   }
 }

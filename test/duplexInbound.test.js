@@ -249,4 +249,45 @@ describe('Duplex Inbound Sync & Zero-Loop Classifier', () => {
     expect(purifier.import).toBe(true);
     expect(purifier.meta.hkKind).toBe('AirPurifier');
   });
+
+  test('applies inboundDisabledCategories (e.g. blocking Locks/Garage) and per-device inboundOverrides', () => {
+    const mgr = createMockManager();
+    mgr.config.inboundDisabledCategories = ['LockMechanism', 'GarageDoorOpener'];
+    mgr.config.inboundOverrides = {
+      'plug-lamp-1': { hkKind: 'Lightbulb', displayName: 'Corner Floor Lamp' },
+      'noisy-sensor-2': { exclude: true }
+    };
+    const out = new Set();
+
+    const blockedLock = mgr._shouldImportEndpoint({
+      id: 'ep-lock-9',
+      endpointId: 'ep-lock-9',
+      friendlyNameObject: { value: { text: 'Front Door Lock' } },
+      displayCategories: { primary: { value: 'SMARTLOCK' } },
+      legacyAppliance: { entityId: 'ent-lock-9', capabilities: [{ interfaceName: 'Alexa.LockController' }] }
+    }, out);
+    expect(blockedLock.import).toBe(false);
+    expect(blockedLock.reason).toBe('disabled_category:LockMechanism');
+
+    const remapped = mgr._shouldImportEndpoint({
+      id: 'ep-plug-1',
+      endpointId: 'ep-plug-1',
+      friendlyNameObject: { value: { text: 'Smart Plug 1' } },
+      displayCategories: { primary: { value: 'SMARTPLUG' } },
+      legacyAppliance: { entityId: 'plug-lamp-1', capabilities: [{ interfaceName: 'Alexa.PowerController' }] }
+    }, out);
+    expect(remapped.import).toBe(true);
+    expect(remapped.meta.hkKind).toBe('Lightbulb');
+    expect(remapped.meta.displayName).toBe('Corner Floor Lamp');
+
+    const excluded = mgr._shouldImportEndpoint({
+      id: 'ep-sens-2',
+      endpointId: 'ep-sens-2',
+      friendlyNameObject: { value: { text: 'Garage Motion' } },
+      displayCategories: { primary: { value: 'MOTION_SENSOR' } },
+      legacyAppliance: { entityId: 'noisy-sensor-2', capabilities: [{ interfaceName: 'Alexa.MotionSensor' }] }
+    }, out);
+    expect(excluded.import).toBe(false);
+    expect(excluded.reason).toBe('user_excluded_override');
+  });
 });

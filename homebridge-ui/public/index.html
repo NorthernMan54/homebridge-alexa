@@ -1,0 +1,316 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Alexa Duplex Mapping Studio</title>
+  <style>
+    :root {
+      --alx-bg: rgba(128, 128, 128, 0.07);
+      --alx-border: rgba(128, 128, 128, 0.24);
+      --alx-accent: #00a8e1;
+      --alx-ok: #30d158;
+    }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; margin: 0; padding: 6px 4px; color: inherit; background: transparent; }
+    .studio-card { border: 1px solid var(--alx-border); border-radius: 12px; padding: 16px; background: var(--alx-bg); margin-bottom: 12px; }
+    .hdr-row { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    .hdr-title { font-size: 1.08rem; font-weight: 700; margin: 0; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .pill { display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 0.74rem; font-weight: 600; }
+    .pill-alx { background: rgba(0, 168, 225, 0.16); color: #00a8e1; border: 1px solid rgba(0, 168, 225, 0.35); }
+    .pill-ok { background: rgba(48, 209, 88, 0.16); color: #30d158; border: 1px solid rgba(48, 209, 88, 0.35); }
+    .pill-muted { background: rgba(128, 128, 128, 0.15); opacity: 0.85; }
+    .stats-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+    .stat-box { border: 1px solid var(--alx-border); border-radius: 10px; padding: 10px 12px; text-align: center; }
+    .stat-num { font-size: 1.38rem; font-weight: 700; }
+    .stat-lbl { font-size: 0.74rem; opacity: 0.78; }
+    .shield-box { border: 1px solid var(--alx-border); border-radius: 10px; padding: 10px 12px; margin-top: 12px; }
+    .shield-hdr { font-size: 0.79rem; font-weight: 700; margin-bottom: 7px; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+    .cat-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .cat-chip { cursor: pointer; padding: 4px 10px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; border: 1px solid rgba(48, 209, 88, 0.45); background: rgba(48, 209, 88, 0.14); color: inherit; transition: all 0.15s ease; }
+    .cat-chip.blocked { border-color: rgba(255, 69, 58, 0.55); background: rgba(255, 69, 58, 0.16); text-decoration: line-through; opacity: 0.85; }
+    .tabs { display: flex; gap: 6px; margin: 12px 0 10px; flex-wrap: wrap; }
+    .tab-btn { border: 1px solid var(--alx-border); background: transparent; color: inherit; padding: 5px 12px; border-radius: 8px; cursor: pointer; font-size: 0.81rem; font-weight: 600; }
+    .tab-btn.active { background: var(--alx-accent); color: #fff; border-color: var(--alx-accent); }
+    table { width: 100%; border-collapse: collapse; font-size: 0.83rem; }
+    th, td { text-align: left; padding: 8px 6px; border-bottom: 1px solid var(--alx-border); vertical-align: middle; }
+    select, input[type="text"] { padding: 4px 8px; border-radius: 6px; border: 1px solid var(--alx-border); background: rgba(128,128,128,0.09); color: inherit; font-size: 0.81rem; width: 100%; box-sizing: border-box; }
+    .arrow { font-weight: 700; opacity: 0.65; padding: 0 4px; text-align: center; }
+    .toggle-btn { cursor: pointer; padding: 6px 13px; border-radius: 8px; border: 1px solid var(--alx-accent); background: var(--alx-accent); color: #fff; font-weight: 600; font-size: 0.82rem; }
+    .rosetta-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(225px, 1fr)); gap: 8px; font-size: 0.77rem; }
+    .rosetta-item { border: 1px solid var(--alx-border); border-radius: 8px; padding: 8px; }
+  </style>
+</head>
+<body>
+  <div class="studio-card">
+    <div class="hdr-row">
+      <div>
+        <h3 class="hdr-title">
+          <span>Alexa &harr; HomeKit One-Glance Duplex Studio</span>
+          <span id="authBadge" class="pill pill-muted">Checking Auth...</span>
+        </h3>
+        <div style="font-size:0.77rem; opacity:0.78; margin-top:3px;">
+          Auto-discovers &amp; maps all 64 Alexa Smart Home FeatureProperty types into 21 native Apple HomeKit services with zero duplicate loops.
+        </div>
+      </div>
+      <button id="toggleInboundBtn" class="toggle-btn" type="button">Enable Duplex Inbound</button>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-box">
+        <div class="stat-num" id="statInbound">0</div>
+        <div class="stat-lbl">Alexa &rarr; HomeKit Active</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="statOutbound">0</div>
+        <div class="stat-lbl">Homebridge &rarr; Alexa Exported</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-num" id="statFiltered">0</div>
+        <div class="stat-lbl">Zero-Loop &amp; Privacy Skipped</div>
+      </div>
+    </div>
+
+    <div class="shield-box">
+      <div class="shield-hdr">
+        <span>Category Privacy &amp; Access Filter (Click any category to block/allow in HomeKit)</span>
+        <span style="font-weight:400; opacity:0.72;">Green = Allowed &bull; Strikethrough Red = Blocked</span>
+      </div>
+      <div class="cat-chips" id="catChips"></div>
+    </div>
+
+    <div class="tabs">
+      <button class="tab-btn active" data-tab="inbound" type="button">Inbound Auto-Map (Alexa &rarr; HomeKit)</button>
+      <button class="tab-btn" data-tab="filtered" type="button">Zero-Loop &amp; Privacy Shield (Skipped)</button>
+      <button class="tab-btn" data-tab="rosetta" type="button">21-Service Mapping Matrix</button>
+      <button class="tab-btn" id="toggleSchemaBtn" type="button" style="margin-left:auto;">Advanced Plugin Settings</button>
+    </div>
+
+    <div id="pane-inbound">
+      <div id="emptyInbound" style="font-size:0.82rem; opacity:0.82; padding:10px 2px; display:none;">
+        Enable <strong>Duplex Inbound</strong> above, save &amp; restart Homebridge once &mdash; discovered Alexa devices populate here automatically with 1-click HomeKit service overrides.
+      </div>
+      <table id="inboundTable" style="display:none;">
+        <thead>
+          <tr>
+            <th style="width:36%;">Alexa Device &amp; Capabilities</th>
+            <th style="width:4%;"></th>
+            <th style="width:30%;">HomeKit Tile Mapping</th>
+            <th style="width:30%;">Siri Display Name</th>
+          </tr>
+        </thead>
+        <tbody id="inboundTbody"></tbody>
+      </table>
+    </div>
+
+    <div id="pane-filtered" style="display:none;">
+      <table>
+        <thead>
+          <tr><th>Skipped Endpoint</th><th>Alexa Category</th><th>Filter / Privacy Reason</th></tr>
+        </thead>
+        <tbody id="filteredTbody"></tbody>
+      </table>
+    </div>
+
+    <div id="pane-rosetta" style="display:none;">
+      <div class="rosetta-grid" id="rosettaGrid"></div>
+    </div>
+  </div>
+
+  <script>
+    (async () => {
+      const CATEGORY_TOGGLES = [
+        { key: 'Lightbulb', label: 'Lights' },
+        { key: 'Thermostat', label: 'Climate / AC' },
+        { key: 'AirPurifier', label: 'Air Purifiers' },
+        { key: 'Fanv2', label: 'Fans' },
+        { key: 'Switch', label: 'Switches' },
+        { key: 'Outlet', label: 'Smart Plugs' },
+        { key: 'Camera', label: 'Cameras' },
+        { key: 'Doorbell', label: 'Doorbells' },
+        { key: 'LockMechanism', label: 'Smart Locks' },
+        { key: 'GarageDoorOpener', label: 'Garage Doors' },
+        { key: 'SecuritySystem', label: 'Security Alarms' },
+        { key: 'WindowCovering', label: 'Blinds & Shades' },
+        { key: 'Valve', label: 'Valves & Sprinklers' },
+        { key: 'Sensors', label: 'Motion / Presence / Safety Sensors' }
+      ];
+      const HK_SERVICES = [
+        'Auto', 'Lightbulb', 'AirPurifier', 'Fanv2', 'Thermostat', 'Switch', 'Outlet',
+        'Doorbell', 'Camera', 'OccupancySensor', 'MotionSensor', 'ContactSensor',
+        'LockMechanism', 'WindowCovering', 'GarageDoorOpener', 'SecuritySystem', 'Valve',
+        'LeakSensor', 'SmokeSensor', 'CarbonMonoxideSensor', 'HumiditySensor', 'LightSensor', 'TemperatureSensor', 'Exclude'
+      ];
+      const ROSETTA = [
+        ['LIGHT (Power/Bri/Color/CCT)', 'Lightbulb + Adaptive Lighting'],
+        ['AIR_PURIFIER (Range/Auto/Osc)', 'AirPurifier (Native Tile)'],
+        ['FAN (Discrete Steps + Swing)', 'Fanv2'],
+        ['THERMOSTAT / AC_UNIT', 'Thermostat (Heat/Cool/Auto)'],
+        ['DOORBELL + Snapshot + Person', 'Doorbell + Camera + Presence'],
+        ['CAMERA (Snapshot + Motion)', 'CameraController + Sensors'],
+        ['WIFI_RADAR / OCCUPANCY_SENSOR', 'OccupancySensor (Human Presence)'],
+        ['MOTION_SENSOR / DetectionState', 'MotionSensor'],
+        ['SMARTLOCK / CustomYale*', 'LockMechanism + Door Contact'],
+        ['INTERIOR / EXTERIOR_BLIND', 'WindowCovering (0-100%)'],
+        ['GARAGE_DOOR (Mode)', 'GarageDoorOpener'],
+        ['SECURITY_PANEL (ArmState)', 'SecuritySystem'],
+        ['SPRINKLER / VALVE', 'Valve (Irrigation)'],
+        ['Water / Fire / CO Alarms', 'Leak / Smoke / CO Sensors'],
+        ['SWITCH / SMARTPLUG / Appliances', 'Switch / Outlet (+ Battery)']
+      ];
+
+      let configs = await homebridge.getPluginConfig();
+      if (!configs.length) configs = [{ platform: 'Alexa', name: 'Alexa' }];
+      const cfg = configs[0];
+      let schemaVisible = false;
+
+      const rosettaEl = document.getElementById('rosettaGrid');
+      ROSETTA.forEach(([src, dst]) => {
+        const d = document.createElement('div');
+        d.className = 'rosetta-item';
+        d.innerHTML = '<div class="pill pill-alx" style="margin-bottom:4px;">' + src + '</div><div style="font-weight:600;">&rarr; ' + dst + '</div>';
+        rosettaEl.appendChild(d);
+      });
+
+      function renderCategoryChips() {
+        const chipWrap = document.getElementById('catChips');
+        chipWrap.innerHTML = '';
+        const disabled = new Set(Array.isArray(cfg.inboundDisabledCategories) ? cfg.inboundDisabledCategories : []);
+        CATEGORY_TOGGLES.forEach((ct) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          const isBlocked = disabled.has(ct.key);
+          btn.className = 'cat-chip' + (isBlocked ? ' blocked' : '');
+          btn.textContent = (isBlocked ? 'Blocked: ' : '') + ct.label;
+          btn.addEventListener('click', async () => {
+            const cur = new Set(Array.isArray(cfg.inboundDisabledCategories) ? cfg.inboundDisabledCategories : []);
+            if (cur.has(ct.key)) cur.delete(ct.key);
+            else cur.add(ct.key);
+            if (cur.size > 0) cfg.inboundDisabledCategories = Array.from(cur);
+            else delete cfg.inboundDisabledCategories;
+            renderCategoryChips();
+            await homebridge.updatePluginConfig([cfg]);
+            homebridge.toast.info('Category filter updated - click Save to apply.');
+          });
+          chipWrap.appendChild(btn);
+        });
+      }
+
+      function refreshHeaderBtn() {
+        const btn = document.getElementById('toggleInboundBtn');
+        btn.textContent = cfg.inbound ? 'Duplex Inbound: ENABLED' : 'Enable Duplex Inbound';
+        btn.style.background = cfg.inbound ? '#30d158' : '#00a8e1';
+        btn.style.borderColor = cfg.inbound ? '#30d158' : '#00a8e1';
+      }
+
+      document.getElementById('toggleInboundBtn').addEventListener('click', async () => {
+        cfg.inbound = !cfg.inbound;
+        refreshHeaderBtn();
+        await homebridge.updatePluginConfig([cfg]);
+        homebridge.toast.info('Click Save to apply Duplex Inbound setting.');
+      });
+
+      document.getElementById('toggleSchemaBtn').addEventListener('click', () => {
+        schemaVisible = !schemaVisible;
+        if (schemaVisible) homebridge.showSchemaForm();
+        else homebridge.hideSchemaForm();
+      });
+
+      document.querySelectorAll('[data-tab]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          document.querySelectorAll('[data-tab]').forEach((b) => b.classList.remove('active'));
+          btn.classList.add('active');
+          ['inbound', 'filtered', 'rosetta'].forEach((t) => {
+            document.getElementById('pane-' + t).style.display = (btn.dataset.tab === t) ? '' : 'none';
+          });
+        });
+      });
+
+      refreshHeaderBtn();
+      renderCategoryChips();
+
+      let inv = { authLinked: false, outboundCount: 0, inbound: [], filtered: [] };
+      try {
+        inv = await homebridge.request('/duplex-inventory');
+      } catch (_) {}
+
+      const badge = document.getElementById('authBadge');
+      badge.textContent = inv.authLinked ? 'Amazon Token Ready' : 'Awaiting Amazon Token';
+      badge.className = 'pill ' + (inv.authLinked ? 'pill-ok' : 'pill-muted');
+
+      document.getElementById('statInbound').textContent = (inv.inbound || []).length;
+      document.getElementById('statOutbound').textContent = inv.outboundCount || 0;
+      document.getElementById('statFiltered').textContent = (inv.filtered || []).length;
+
+      const overrides = (cfg.inboundOverrides && typeof cfg.inboundOverrides === 'object') ? cfg.inboundOverrides : {};
+      const tbody = document.getElementById('inboundTbody');
+
+      if (!(inv.inbound || []).length) {
+        document.getElementById('emptyInbound').style.display = '';
+      } else {
+        document.getElementById('inboundTable').style.display = '';
+        inv.inbound.forEach((dev) => {
+          const curOv = overrides[dev.id] || {};
+          const tr = document.createElement('tr');
+          const capsStr = (dev.caps || []).length ? ' | ' + dev.caps.join(', ') : '';
+          const tdSrc = document.createElement('td');
+          tdSrc.innerHTML = '<strong>' + dev.rawName + '</strong><br/><span class="pill pill-alx">' + dev.sourceType + capsStr + '</span>';
+
+          const tdArr = document.createElement('td');
+          tdArr.className = 'arrow';
+          tdArr.innerHTML = '&rarr;';
+
+          const tdMap = document.createElement('td');
+          const sel = document.createElement('select');
+          HK_SERVICES.forEach((s) => {
+            const opt = document.createElement('option');
+            opt.value = s;
+            opt.textContent = s === 'Auto' ? ('Auto (' + dev.hkKind + ')') : (s === 'Exclude' ? 'Exclude / Ignore' : s);
+            if ((curOv.exclude && s === 'Exclude') || (!curOv.exclude && (curOv.hkKind || 'Auto') === s)) opt.selected = true;
+            sel.appendChild(opt);
+          });
+
+          const tdName = document.createElement('td');
+          const inp = document.createElement('input');
+          inp.type = 'text';
+          inp.value = curOv.displayName || dev.displayName || dev.rawName;
+
+          const persistRow = async () => {
+            cfg.inboundOverrides = cfg.inboundOverrides || {};
+            const val = sel.value;
+            const customName = inp.value.trim();
+            if (val === 'Auto' && (!customName || customName === dev.rawName)) {
+              delete cfg.inboundOverrides[dev.id];
+            } else if (val === 'Exclude') {
+              cfg.inboundOverrides[dev.id] = { exclude: true };
+            } else {
+              cfg.inboundOverrides[dev.id] = {
+                hkKind: val,
+                displayName: customName || dev.displayName
+              };
+            }
+            if (!Object.keys(cfg.inboundOverrides).length) delete cfg.inboundOverrides;
+            await homebridge.updatePluginConfig([cfg]);
+          };
+
+          sel.addEventListener('change', persistRow);
+          inp.addEventListener('change', persistRow);
+
+          tdMap.appendChild(sel);
+          tdName.appendChild(inp);
+          tr.appendChild(tdSrc);
+          tr.appendChild(tdArr);
+          tr.appendChild(tdMap);
+          tr.appendChild(tdName);
+          tbody.appendChild(tr);
+        });
+      }
+
+      const fBody = document.getElementById('filteredTbody');
+      (inv.filtered || []).forEach((f) => {
+        const tr = document.createElement('tr');
+        tr.innerHTML = '<td>' + f.name + '</td><td><span class="pill pill-muted">' + f.sourceType + '</span></td><td><code>' + f.reason + '</code></td>';
+        fBody.appendChild(tr);
+      });
+    })();
+  </script>
+</body>
+</html>

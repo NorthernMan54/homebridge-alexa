@@ -263,6 +263,19 @@
         "title": "Amazon Locale (Duplex Inbound)",
         "type": "string",
         "default": "en-US"
+      },
+      "inboundDisabledCategories": {
+        "title": "Disabled Inbound Device Categories",
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Optional list of HomeKit device categories to block from Duplex Inbound import (e.g. LockMechanism, GarageDoorOpener, SecuritySystem, Camera, Doorbell, Valve, Sensors)."
+      },
+      "inboundOverrides": {
+        "title": "Duplex Inbound Device Mapping Overrides",
+        "type": "object",
+        "description": "Optional per-device HomeKit service type, Siri display name, or exclusion overrides managed by the One-Glance Duplex Mapping Studio."
       }
     }
   },
@@ -409,5 +422,7 @@
         }
       ]
     }
-  ]
+  ],
+  "customUi": true,
+  "customUiPath": "./homebridge-ui"
 }
