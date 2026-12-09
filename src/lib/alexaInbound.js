@@ -575,10 +575,8 @@ class AlexaInboundManager {
             name
             instance
             properties {
-              name
               __typename
-              timeOfLastChange
-              ... on Power { powerStateValue }
+              ... on Power { powerStateValue timeOfLastChange }
               ... on Brightness { brightnessStateValue }
               ... on Color { colorStateValue { hue saturation brightness } }
               ... on ColorTemperature { colorTemperatureInKelvinStateValue }
@@ -593,7 +591,7 @@ class AlexaInboundManager {
               ... on ToggleState { toggleStateValue }
               ... on Mode { modeValue { value } }
               ... on Lock { lockState }
-              ... on DetectionState { detectionStateValue }
+              ... on DetectionState { detectionStateValue timeOfLastChange }
               ... on DetectionTechnology { detectionTechnologyValue }
               ... on Snapshot { snapshotValue { uri uriExpirationTime } }
               ... on Battery { batteryValue { levelPercentage } }
