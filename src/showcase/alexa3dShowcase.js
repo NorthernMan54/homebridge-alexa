@@ -174,7 +174,7 @@ class Alexa3DShowcasePlatform extends EventEmitter {
       svc.getCharacteristic(C.TargetTemperature).onSet((v) => apply({ targetTemp: Number(v) }));
     } else if (dev.kind === 'blind') {
       svc.getCharacteristic(C.TargetPosition).onSet((v) => apply({ position: Number(v), open: Number(v) > 3 }));
-    } else if ((d(ev.kind === 'garage' || ev.kind === 'gate') || dev.kind === 'gate')) {
+    } else if ((dev.kind === 'garage' || dev.kind === 'gate')) {
       svc.getCharacteristic(C.TargetDoorState).onSet((v) => apply({ open: Number(v) === 0, position: Number(v) === 0 ? 100 : 0 }));
     } else if (dev.kind === 'lock') {
       svc.getCharacteristic(C.LockTargetState).onSet((v) => apply({ locked: Number(v) === 1 }));
@@ -218,7 +218,7 @@ class Alexa3DShowcasePlatform extends EventEmitter {
       svc.updateCharacteristic(C.CurrentPosition, dev.position || 0);
       svc.updateCharacteristic(C.TargetPosition, dev.position || 0);
       svc.updateCharacteristic(C.PositionState, 2);
-    } else if ((d(ev.kind === 'garage' || ev.kind === 'gate') || dev.kind === 'gate')) {
+    } else if ((dev.kind === 'garage' || dev.kind === 'gate')) {
       svc.updateCharacteristic(C.CurrentDoorState, dev.open ? 0 : 1);
       svc.updateCharacteristic(C.TargetDoorState, dev.open ? 0 : 1);
     } else if (dev.kind === 'lock') {
