@@ -695,6 +695,7 @@ class AlexaInboundManager {
         );
       }
     }
+    this._buildAndWriteUiSnapshot(items, outboundIds);
   }
 
   async _purgeTwinGhosts(ghosts) {
@@ -718,8 +719,6 @@ class AlexaInboundManager {
       }
     }
     this.log.info(`[AlexaDuplex-Inbound] Purged ${purged}/${ghosts.length} '3D Digital Twin Sandbox' ghost(s) from Alexa!`);
-
-    this._buildAndWriteUiSnapshot(items, outboundIds);
   }
 
   _ensureHomeKitAccessory(meta) {
