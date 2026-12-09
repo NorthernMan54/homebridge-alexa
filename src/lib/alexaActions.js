@@ -120,6 +120,12 @@ function alexaDiscovery(message, callback) {
     response.event.payload.endpoints = checkDeviceList.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeLargeCookieEndpoints.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeDuplicateEndpoints.call(this, response.event.payload.endpoints);
+    if (this.platform && this.platform.exportedEndpointIds) {
+      this.platform.exportedEndpointIds.clear();
+      for (const ep of (response.event.payload.endpoints || [])) {
+        if (ep && ep.endpointId) this.platform.exportedEndpointIds.add(ep.endpointId);
+      }
+    }
 
     var deleteSeen = [];
 
