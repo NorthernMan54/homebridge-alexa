@@ -15,6 +15,8 @@ module.exports = function (homebridge) {
   Characteristic = homebridge.hap.Characteristic;
 
   homebridge.registerPlatform("homebridge-alexa", "Alexa", AlexaHome);
+  const { Alexa3DShowcasePlatform, SHOWCASE_PLATFORM_NAME } = require('./showcase/alexa3dShowcase');
+  homebridge.registerPlatform(SHOWCASE_PLATFORM_NAME, Alexa3DShowcasePlatform);
 };
 
 class AlexaHome {

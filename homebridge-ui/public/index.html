@@ -150,6 +150,7 @@
       <button class="tab" data-tab="outbound" type="button" id="tabBtnOut">Outbound Map (0)</button>
       <button class="tab" data-tab="filtered" type="button" id="tabBtnSkip">Loop Shield (0)</button>
       <button class="tab" data-tab="rosetta" type="button">21-Type Matrix</button>
+      <button class="tab" id="open3dSandboxBtn" type="button" style="border-color:#00a8e1;color:#00a8e1;">3D Sandbox (:8589)</button>
       <button class="tab tab-adv" id="toggleSchemaBtn" type="button">Advanced Settings</button>
     </div>
 
@@ -344,6 +345,10 @@
         });
       }
 
+      document.getElementById('open3dSandboxBtn').addEventListener('click', async () => {
+        const host = (window.location && window.location.hostname) ? window.location.hostname : 'localhost';
+        window.open('http://' + host + ':8589', '_blank', 'noopener');
+      });
       document.getElementById('toggleSchemaBtn').addEventListener('click', () => {
         schemaVisible = !schemaVisible;
         document.getElementById('toggleSchemaBtn').textContent = schemaVisible ? 'Hide Advanced' : 'Advanced Settings';
