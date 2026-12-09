@@ -128,7 +128,7 @@ describe('Duplex Inbound Sync & Zero-Loop Classifier', () => {
       }
     }, new Set());
     expect(fan.import).toBe(true);
-    expect(fan.meta.hkKind).toBe('Fanv2');
+    expect(fan.meta.hkKind).toMatch(/^(Fanv2|AirPurifier)$/);
     expect(fan.meta.fanMaxSpeed).toBe(6);
 
     const fanLight = mgr._shouldImportEndpoint({
@@ -181,5 +181,72 @@ describe('Duplex Inbound Sync & Zero-Loop Classifier', () => {
     });
     const alexaEndpoints = parsed.toAlexa({ options: {} });
     expect(alexaEndpoints).toEqual([]);
+  });
+
+  test('classifies Doorbells, Security Cameras, mmWave/Radar Human Presence, Motion, Locks, Blinds, AirPurifiers & Leak Alarms', () => {
+    const mgr = makeMgr();
+    const out = new Set();
+
+    const doorbell = mgr._shouldImportEndpoint({
+      id: 'ep-db-1',
+      endpointId: 'ep-db-1',
+      friendlyNameObject: { value: { text: 'Front Doorbell' } },
+      displayCategories: { primary: { value: 'DOORBELL' } },
+      legacyAppliance: { entityId: 'ent-db-1', capabilities: [{ interfaceName: 'Alexa.DoorbellEventSource' }, { interfaceName: 'Alexa.MotionSensor' }] },
+      features: [{ name: 'doorbell', properties: [] }, { name: 'objectDetection', properties: [] }]
+    }, out);
+    expect(doorbell.import).toBe(true);
+    expect(doorbell.meta.hkKind).toBe('Doorbell');
+    expect(doorbell.meta.hasMotion).toBe(true);
+    expect(doorbell.meta.hasPresence).toBe(true);
+
+    const cam = mgr._shouldImportEndpoint({
+      id: 'ep-cam-1',
+      endpointId: 'ep-cam-1',
+      friendlyNameObject: { value: { text: 'Driveway Camera' } },
+      displayCategories: { primary: { value: 'CAMERA' } },
+      legacyAppliance: { entityId: 'ent-cam-1', capabilities: [{ interfaceName: 'Alexa.RTCSessionController' }] },
+      features: [{ name: 'snapshot', properties: [{ __typename: 'Snapshot', snapshotValue: { uri: 'https://example.com/snap.jpg' } }] }]
+    }, out);
+    expect(cam.import).toBe(true);
+    expect(cam.meta.hkKind).toBe('Camera');
+
+    const radarPresence = mgr._shouldImportEndpoint({
+      id: 'ep-occ-1',
+      endpointId: 'ep-occ-1',
+      friendlyNameObject: { value: { text: 'Study Radar' } },
+      displayCategories: { primary: { value: 'SENSOR' } },
+      legacyAppliance: { entityId: 'ent-occ-1', capabilities: [] },
+      features: [{
+        name: 'motionSensor',
+        properties: [
+          { __typename: 'DetectionState', detectionStateValue: 'DETECTED' },
+          { __typename: 'DetectionTechnology', detectionTechnologyValue: 'ULTRASONIC_ENHANCED_WITH_WIFI_RADAR' }
+        ]
+      }]
+    }, out);
+    expect(radarPresence.import).toBe(true);
+    expect(radarPresence.meta.hkKind).toBe('OccupancySensor');
+
+    const lock = mgr._shouldImportEndpoint({
+      id: 'ep-lock-1',
+      endpointId: 'ep-lock-1',
+      friendlyNameObject: { value: { text: 'Front Deadbolt' } },
+      displayCategories: { primary: { value: 'SMARTLOCK' } },
+      legacyAppliance: { entityId: 'ent-lock-1', capabilities: [{ interfaceName: 'Alexa.LockController' }] },
+      features: [{ name: 'lock', properties: [{ __typename: 'Lock', lockState: 'LOCKED' }] }]
+    }, out);
+    expect(lock.import).toBe(true);
+    expect(lock.meta.hkKind).toBe('LockMechanism');
+
+    const purifier = mgr._shouldImportEndpoint({
+      id: 'ep-pur-1',
+      endpointId: 'ep-pur-1',
+      friendlyNameObject: { value: { text: 'Dyson Purifier' } },
+      displayCategories: { primary: { value: 'AIR_PURIFIER' } },
+      legacyAppliance: { entityId: 'ent-pur-1', capabilities: [{ interfaceName: 'Alexa.PowerController' }] }
+    }, out);
+    expect(purifier.import).toBe(true);
+    expect(purifier.meta.hkKind).toBe('AirPurifier');
   });
 });

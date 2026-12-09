@@ -108,6 +108,40 @@ function closestAlexaColorName(h, s) {
   return best;
 }
 
+const FALLBACK_SNAPSHOT_JPG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+
+function fetchHttpsBuffer(urlStr, timeoutMs = 4500) {
+  return new Promise((resolve) => {
+    if (!urlStr || !/^https?:\/\//i.test(urlStr)) return resolve(FALLBACK_SNAPSHOT_JPG);
+    const mod = urlStr.toLowerCase().startsWith('https') ? require('https') : require('http');
+    let done = false;
+    const finish = (buf) => {
+      if (!done) {
+        done = true;
+        resolve(buf && buf.length > 32 ? buf : FALLBACK_SNAPSHOT_JPG);
+      }
+    };
+    const timer = setTimeout(() => finish(FALLBACK_SNAPSHOT_JPG), timeoutMs);
+    const req = mod.get(urlStr, (res) => {
+      if (res.statusCode !== 200) {
+        clearTimeout(timer);
+        res.resume();
+        return finish(FALLBACK_SNAPSHOT_JPG);
+      }
+      const chunks = [];
+      res.on('data', (c) => chunks.push(c));
+      res.on('end', () => {
+        clearTimeout(timer);
+        finish(Buffer.concat(chunks));
+      });
+    });
+    req.on('error', () => {
+      clearTimeout(timer);
+      finish(FALLBACK_SNAPSHOT_JPG);
+    });
+  });
+}
+
 class AlexaInboundManager {
   constructor(platform, api, log, config) {
     this.platform = platform;
@@ -322,7 +356,7 @@ class AlexaInboundManager {
       return { import: false, reason: 'homebridge_manufacturer' };
     }
 
-    // 2. Skip Virtual Rooms / Synthetic Groups (e.g. "[WiZ] Virtual device (Room/Home)", Alexa Room Groups)
+    // 2. Skip Virtual Rooms / Synthetic Groups
     if (/Virtual group for all|Virtual device\s*\((Room|Home)\)/i.test(desc)) {
       return { import: false, reason: 'vendor_virtual_room' };
     }
@@ -330,61 +364,146 @@ class AlexaInboundManager {
       return { import: false, reason: 'group_or_scene' };
     }
 
-    // 3. Skip Voice Assistants, Cameras, Speakers & TVs (unless user explicitly opts in via includeCategories)
-    const excludedCats = new Set(['ALEXA_VOICE_ENABLED', 'CAMERA', 'SPEAKERS', 'SPEAKER', 'TV', 'TELEVISION', 'REMOTE']);
+    // 3. Skip Echo Voice Assistants, Speakers, TVs & Media Remotes (CAMERA & DOORBELL are imported!)
+    const excludedCats = new Set(['ALEXA_VOICE_ENABLED', 'SPEAKERS', 'SPEAKER', 'TV', 'TELEVISION', 'REMOTE', 'WEARABLE', 'MOBILE_PHONE']);
     if (excludedCats.has(primaryCat)) {
       return { import: false, reason: `excluded_category:${primaryCat}` };
     }
 
-    // 4. Inspect controllable Smart Home capabilities
+    // 4. Inspect both legacyAppliance capabilities AND live GraphQL EndpointFeatures
     const caps = Array.isArray(la.capabilities) ? la.capabilities : [];
     const ifaces = new Set(caps.map((c) => c && c.interfaceName).filter(Boolean));
-    const hasPower = ifaces.has('Alexa.PowerController');
-    const hasThermo = ifaces.has('Alexa.ThermostatController');
-
-    if (!hasPower && !hasThermo) {
-      return { import: false, reason: 'no_power_or_thermostat_capability' };
+    const feats = Array.isArray(item.features) ? item.features : [];
+    const featNames = new Set(feats.map((f) => f && f.name).filter(Boolean));
+    const propTypes = new Set();
+    let hasRadarOrUltrasonicPresence = false;
+    for (const f of feats) {
+      const fProps = (f && f.properties) || [];
+      for (const p of fProps) {
+        if (p && p.__typename) propTypes.add(p.__typename);
+        if (p && p.__typename === 'DetectionTechnology' && p.detectionTechnologyValue && p.detectionTechnologyValue !== 'UNKNOWN') {
+          hasRadarOrUltrasonicPresence = true;
+        }
+      }
     }
 
-    // Determine exact HomeKit Service Type & Capability Profile
-    let hkKind;
-    let displayName = rawName.trim();
+    const hasPower = ifaces.has('Alexa.PowerController') || featNames.has('power');
+    const hasThermo = ifaces.has('Alexa.ThermostatController') || featNames.has('thermostat') || featNames.has('hvac');
+    const hasLock = ifaces.has('Alexa.LockController') || featNames.has('lock') || featNames.has('customYaleDoorLock') || propTypes.has('Lock') || propTypes.has('CustomYaleLockState');
+    const hasSecurityPanel = ifaces.has('Alexa.SecurityPanelController') || propTypes.has('ArmState') || propTypes.has('BurglaryAlarm');
+    const hasDoorbell = primaryCat === 'DOORBELL' || ifaces.has('Alexa.DoorbellEventSource') || featNames.has('doorbell');
+    const hasCamera = primaryCat === 'CAMERA' || hasDoorbell || ifaces.has('Alexa.RTCSessionController') || ifaces.has('Alexa.CameraStreamController') || featNames.has('rtcSession') || propTypes.has('Snapshot');
+    const hasPresence =
+      primaryCat === 'OCCUPANCY_SENSOR' ||
+      ifaces.has('Alexa.OccupancySensor') ||
+      featNames.has('objectDetection') ||
+      hasRadarOrUltrasonicPresence ||
+      /presence|mmwave|occupancy|human/i.test(`${rawName} ${desc}`);
+    const hasMotion = primaryCat === 'MOTION_SENSOR' || ifaces.has('Alexa.MotionSensor') || featNames.has('motionSensor');
+    const hasContact = primaryCat === 'CONTACT_SENSOR' || ifaces.has('Alexa.ContactSensor') || featNames.has('contactSensor') || propTypes.has('CustomYaleDoorState');
+    const hasWaterAlarm = propTypes.has('WaterAlarm') || /leak|flood|water sensor/i.test(`${rawName} ${desc}`);
+    const hasFireAlarm = propTypes.has('FireAlarm') || primaryCat === 'SMOKE_SENSOR';
+    const hasCoAlarm = propTypes.has('CarbonMonoxideAlarm') || primaryCat === 'CARBON_MONOXIDE_SENSOR';
+    const hasHumidity = propTypes.has('RelativeHumidity');
+    const hasIlluminance = propTypes.has('Illuminance');
+    const hasTempSensor = ifaces.has('Alexa.TemperatureSensor') || featNames.has('temperatureSensor') || propTypes.has('TemperatureSensor');
+    const hasBattery = propTypes.has('Battery') || ifaces.has('Alexa.BatteryLevelSensor');
 
-    // Auto-disambiguate bare "Light" belonging to a Tuya Smart Fan so Siri doesn't confuse "Light" with all room lights!
+    const rangeCaps = caps.filter((c) => c && c.interfaceName === 'Alexa.RangeController');
+    const blindRangeCap = rangeCaps.find((c) => /blind|shade|curtain|position|lift|open/i.test(String(c.instance || ''))) ||
+      ((primaryCat === 'INTERIOR_BLIND' || primaryCat === 'EXTERIOR_BLIND') ? rangeCaps[0] : null);
+    const hasBlind = primaryCat === 'INTERIOR_BLIND' || primaryCat === 'EXTERIOR_BLIND' || Boolean(blindRangeCap);
+    const hasGarage = primaryCat === 'GARAGE_DOOR' || (ifaces.has('Alexa.ModeController') && /garage|door/i.test(JSON.stringify(caps)));
+    const hasValve = primaryCat === 'VALVE' || primaryCat === 'SPRINKLER' || /sprinkler|irrigation|faucet|valve/i.test(`${primaryCat} ${desc}`);
+
+    const anySupported = (
+      hasPower || hasThermo || hasLock || hasSecurityPanel || hasDoorbell || hasCamera ||
+      hasPresence || hasMotion || hasContact || hasWaterAlarm || hasFireAlarm || hasCoAlarm ||
+      hasHumidity || hasIlluminance || hasTempSensor || hasBlind || hasGarage || hasValve
+    );
+    if (!anySupported) {
+      return { import: false, reason: 'no_supported_smart_home_capability' };
+    }
+
+    let displayName = rawName.trim();
     if (/^light$/i.test(displayName) && /fan/i.test(desc)) {
       displayName = 'Fan Light';
     }
-    // Disambiguate Dyson Purifier named "Bedroom" so Siri "turn off Bedroom" doesn't turn off every bedroom light!
     if (/^bedroom$/i.test(displayName) && /HP04|dyson|purifier/i.test(`${desc} ${mfr} ${primaryCat}`)) {
       displayName = 'Bedroom Dyson';
     }
 
-    const rangeCaps = caps.filter((c) => c && c.interfaceName === 'Alexa.RangeController');
     const fanRangeCap = rangeCaps.find((c) => /fan|speed/i.test(String(c.instance || ''))) || null;
     const toggleCaps = caps.filter((c) => c && c.interfaceName === 'Alexa.ToggleController');
     const oscToggle = toggleCaps.find((c) => /oscillat/i.test(String(c.instance || ''))) || null;
     const autoToggle = toggleCaps.find((c) => /auto/i.test(String(c.instance || ''))) || null;
     const dirMode = caps.find((c) => c && c.interfaceName === 'Alexa.ModeController' && /direction/i.test(String(c.instance || ''))) || null;
+    const garageMode = caps.find((c) => c && c.interfaceName === 'Alexa.ModeController') || null;
 
-    if (hasThermo || primaryCat === 'THERMOSTAT' || primaryCat === 'AIR_CONDITIONER') {
+    let hkKind;
+    if (hasDoorbell) {
+      hkKind = 'Doorbell';
+    } else if (hasCamera && this.config.inboundCameras !== false) {
+      hkKind = 'Camera';
+    } else if (hasLock) {
+      hkKind = 'LockMechanism';
+    } else if (hasSecurityPanel) {
+      hkKind = 'SecuritySystem';
+    } else if (hasGarage) {
+      hkKind = 'GarageDoorOpener';
+    } else if (hasBlind) {
+      hkKind = 'WindowCovering';
+    } else if (hasThermo || primaryCat === 'THERMOSTAT' || primaryCat === 'AIR_CONDITIONER') {
       hkKind = 'Thermostat';
-    } else if (primaryCat === 'FAN' || primaryCat === 'AIR_PURIFIER' || fanRangeCap) {
+    } else if (primaryCat === 'AIR_PURIFIER' || /purifier|HP04/i.test(`${primaryCat} ${desc}`)) {
+      hkKind = 'AirPurifier';
+    } else if (primaryCat === 'FAN' || fanRangeCap) {
       hkKind = 'Fanv2';
+    } else if (hasValve) {
+      hkKind = 'Valve';
     } else if (
       primaryCat === 'LIGHT' ||
       ifaces.has('Alexa.BrightnessController') ||
       ifaces.has('Alexa.ColorController') ||
-      ifaces.has('Alexa.ColorTemperatureController')
+      ifaces.has('Alexa.ColorTemperatureController') ||
+      featNames.has('brightness') ||
+      featNames.has('color') ||
+      featNames.has('colorTemperature')
     ) {
       hkKind = 'Lightbulb';
+    } else if (hasWaterAlarm) {
+      hkKind = 'LeakSensor';
+    } else if (hasFireAlarm) {
+      hkKind = 'SmokeSensor';
+    } else if (hasCoAlarm) {
+      hkKind = 'CarbonMonoxideSensor';
+    } else if (hasPresence && !hasPower) {
+      hkKind = 'OccupancySensor';
+    } else if (hasMotion && !hasPower) {
+      hkKind = 'MotionSensor';
+    } else if (hasContact && !hasPower) {
+      hkKind = 'ContactSensor';
+    } else if (hasHumidity && !hasPower && !hasTempSensor) {
+      hkKind = 'HumiditySensor';
+    } else if (hasIlluminance && !hasPower && !hasTempSensor) {
+      hkKind = 'LightSensor';
+    } else if (hasTempSensor && !hasPower) {
+      hkKind = 'TemperatureSensor';
     } else if (primaryCat === 'SWITCH') {
       hkKind = 'Switch';
     } else {
       hkKind = 'Outlet';
     }
 
-    const minSpeed = (fanRangeCap && fanRangeCap.configuration && fanRangeCap.configuration.supportedRange && fanRangeCap.configuration.supportedRange.minimumValue) || 1;
-    const maxSpeed = (fanRangeCap && fanRangeCap.configuration && fanRangeCap.configuration.supportedRange && fanRangeCap.configuration.supportedRange.maximumValue) || 100;
+    const activeRangeCap = blindRangeCap || fanRangeCap;
+    const rawMin = activeRangeCap && activeRangeCap.configuration && activeRangeCap.configuration.supportedRange
+      ? activeRangeCap.configuration.supportedRange.minimumValue
+      : undefined;
+    const rawMax = activeRangeCap && activeRangeCap.configuration && activeRangeCap.configuration.supportedRange
+      ? activeRangeCap.configuration.supportedRange.maximumValue
+      : undefined;
+    const minSpeed = rawMin !== undefined ? rawMin : 1;
+    const maxSpeed = rawMax !== undefined ? rawMax : 100;
 
     return {
       import: true,
@@ -399,13 +518,29 @@ class AlexaInboundManager {
         primaryCat,
         hkKind,
         hasPower,
-        hasBrightness: ifaces.has('Alexa.BrightnessController'),
-        hasColor: ifaces.has('Alexa.ColorController'),
-        hasCct: ifaces.has('Alexa.ColorTemperatureController'),
+        hasBrightness: ifaces.has('Alexa.BrightnessController') || featNames.has('brightness'),
+        hasColor: ifaces.has('Alexa.ColorController') || featNames.has('color'),
+        hasCct: ifaces.has('Alexa.ColorTemperatureController') || featNames.has('colorTemperature'),
         hasThermo,
-        hasTempSensor: ifaces.has('Alexa.TemperatureSensor'),
+        hasLock,
+        hasYaleCustom: featNames.has('customYaleDoorLock') || propTypes.has('CustomYaleLockState'),
+        hasSecurityPanel,
+        hasDoorbell,
+        hasCamera,
+        hasPresence,
+        hasMotion,
+        hasContact,
+        hasWaterAlarm,
+        hasFireAlarm,
+        hasCoAlarm,
+        hasHumidity,
+        hasIlluminance,
+        hasTempSensor,
+        hasBattery,
         fanSpeedInstance: fanRangeCap ? fanRangeCap.instance : null,
-        fanMinSpeed: Number(minSpeed) || 1,
+        blindInstance: blindRangeCap ? blindRangeCap.instance : null,
+        garageModeInstance: garageMode ? garageMode.instance : null,
+        fanMinSpeed: Number(minSpeed) || 0,
         fanMaxSpeed: Number(maxSpeed) || 100,
         oscInstance: oscToggle ? oscToggle.instance : null,
         autoInstance: autoToggle ? autoToggle.instance : null,
@@ -415,7 +550,7 @@ class AlexaInboundManager {
   }
 
   async syncInventoryAndStates(isInitial = false) {
-    // Fast single-request GraphQL discovery + inline feature state snapshot!
+    // Comprehensive single-request GraphQL discovery + inline snapshot across all actionable FeatureProperty union types!
     const query = `query DuplexSmartHomeSync {
       endpoints(endpointsQueryParams: { paginationParams: { disablePagination: true } }) {
         items {
@@ -440,6 +575,7 @@ class AlexaInboundManager {
             properties {
               name
               __typename
+              timeOfLastChange
               ... on Power { powerStateValue }
               ... on Brightness { brightnessStateValue }
               ... on Color { colorStateValue { hue saturation brightness } }
@@ -447,8 +583,25 @@ class AlexaInboundManager {
               ... on ThermostatMode { thermostatModeValue }
               ... on Setpoint { value { value scale } }
               ... on TemperatureSensor { value { value scale } }
+              ... on RelativeHumidity { relativeHumidityValue { value } }
+              ... on Illuminance { illuminanceValue { value } }
               ... on RangeValue { rangeValue { value } }
+              ... on Percentage { percentageValue }
+              ... on PowerLevel { powerLevelValue: name }
               ... on ToggleState { toggleStateValue }
+              ... on Mode { modeValue { value } }
+              ... on Lock { lockState }
+              ... on DetectionState { detectionStateValue }
+              ... on DetectionTechnology { detectionTechnologyValue }
+              ... on Snapshot { snapshotValue { uri uriExpirationTime } }
+              ... on Battery { batteryValue { levelPercentage } }
+              ... on ArmState { armStateValue }
+              ... on BurglaryAlarm { burglaryAlarmValue: name }
+              ... on WaterAlarm { waterAlarmValue }
+              ... on FireAlarm { fireAlarmValue }
+              ... on CarbonMonoxideAlarm { carbonMonoxideAlarmValue }
+              ... on HvacCoolerStage { hvacCoolerStageName: name }
+              ... on HvacPrimaryHeaterStage { hvacHeaterStageName: name }
             }
           }
         }
@@ -602,6 +755,87 @@ class AlexaInboundManager {
     return existing;
   }
 
+  _attachCompanionSensorsAndCamera(entry) {
+    const S = this.api.hap.Service;
+    const C = this.api.hap.Characteristic;
+    const { accessory: acc, meta, state } = entry;
+
+    const defaults = {
+      lockState: 'LOCKED',
+      positionPct: 100,
+      doorOpen: false,
+      armState: 'DISARMED',
+      motionDetected: false,
+      occupancyDetected: false,
+      contactOpen: false,
+      waterAlarm: false,
+      fireAlarm: false,
+      coAlarm: false,
+      humidityPct: 50,
+      lux: 100,
+      batteryPct: 100,
+      snapshotUri: '',
+      lastDoorbellChange: ''
+    };
+    for (const k of Object.keys(defaults)) {
+      if (state[k] === undefined) state[k] = defaults[k];
+    }
+
+    if (meta.hasMotion && meta.hkKind !== 'MotionSensor') {
+      entry.motionSvc = acc.getService(S.MotionSensor) || acc.addService(S.MotionSensor, `${meta.displayName} Motion`);
+      entry.motionSvc.getCharacteristic(C.MotionDetected).onGet(() => Boolean(state.motionDetected));
+    }
+    if (meta.hasPresence && meta.hkKind !== 'OccupancySensor') {
+      entry.occupancySvc = acc.getService(S.OccupancySensor) || acc.addService(S.OccupancySensor, `${meta.displayName} Presence`);
+      entry.occupancySvc.getCharacteristic(C.OccupancyDetected).onGet(() =>
+        state.occupancyDetected ? C.OccupancyDetected.OCCUPANCY_DETECTED : C.OccupancyDetected.OCCUPANCY_NOT_DETECTED
+      );
+    }
+    if (meta.hasContact && meta.hkKind !== 'ContactSensor') {
+      entry.contactSvc = acc.getService(S.ContactSensor) || acc.addService(S.ContactSensor, `${meta.displayName} Contact`);
+      entry.contactSvc.getCharacteristic(C.ContactSensorState).onGet(() =>
+        state.contactOpen ? C.ContactSensorState.CONTACT_NOT_DETECTED : C.ContactSensorState.CONTACT_DETECTED
+      );
+    }
+    if (meta.hasHumidity && meta.hkKind !== 'HumiditySensor') {
+      entry.humiditySvc = acc.getService(S.HumiditySensor) || acc.addService(S.HumiditySensor, `${meta.displayName} Humidity`);
+      entry.humiditySvc.getCharacteristic(C.CurrentRelativeHumidity).onGet(() => state.humidityPct);
+    }
+    if (meta.hasBattery && S.Battery) {
+      entry.batterySvc = acc.getService(S.Battery) || acc.addService(S.Battery, `${meta.displayName} Battery`);
+      entry.batterySvc.getCharacteristic(C.BatteryLevel).onGet(() => state.batteryPct);
+      entry.batterySvc.getCharacteristic(C.StatusLowBattery).onGet(() =>
+        state.batteryPct <= 20 ? C.StatusLowBattery.BATTERY_LEVEL_LOW : C.StatusLowBattery.BATTERY_LEVEL_NORMAL
+      );
+    }
+    if ((meta.hkKind === 'Camera' || meta.hkKind === 'Doorbell') && this.api.hap.CameraController && !entry.cameraCtrl) {
+      try {
+        const delegate = {
+          handleSnapshotRequest: async (_req, callback) => {
+            const buf = await fetchHttpsBuffer(state.snapshotUri);
+            callback(undefined, buf);
+          },
+          prepareStream: (_req, callback) => callback(new Error('Snapshot-only delegate')),
+          handleStreamRequest: () => {}
+        };
+        entry.cameraCtrl = new this.api.hap.CameraController({
+          cameraStreamCount: 2,
+          delegate,
+          streamingOptions: {
+            supportedCryptoSuites: [this.api.hap.SRTPCryptoSuites ? this.api.hap.SRTPCryptoSuites.AES_CM_128_HMAC_SHA1_80 : 0],
+            video: {
+              resolutions: [[1280, 720, 15], [640, 360, 15]],
+              codec: { profiles: [0], levels: [0] }
+            }
+          }
+        });
+        acc.configureController(entry.cameraCtrl);
+      } catch {
+        // Safe fallback under unit-test mocks without full CameraController
+      }
+    }
+  }
+
   _bindHomeKitService(entry) {
     if (entry.bound) return;
     entry.bound = true;
@@ -609,6 +843,259 @@ class AlexaInboundManager {
     const S = this.api.hap.Service;
     const C = this.api.hap.Characteristic;
     const { accessory: acc, meta, state } = entry;
+    this._attachCompanionSensorsAndCamera(entry);
+
+    if (meta.hkKind === 'Doorbell') {
+      const svc = acc.getService(S.Doorbell) || acc.addService(S.Doorbell, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.ProgrammableSwitchEvent).onGet(() => null);
+      return;
+    }
+
+    if (meta.hkKind === 'Camera') {
+      entry.svc = entry.motionSvc || entry.occupancySvc || acc.getService(S.MotionSensor) || acc.addService(S.MotionSensor, meta.displayName);
+      if (!entry.motionSvc) {
+        entry.svc.getCharacteristic(C.MotionDetected).onGet(() => Boolean(state.motionDetected));
+      }
+      return;
+    }
+
+    if (meta.hkKind === 'LockMechanism') {
+      const svc = acc.getService(S.LockMechanism) || acc.addService(S.LockMechanism, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.LockCurrentState).onGet(() =>
+        state.lockState === 'JAMMED' ? C.LockCurrentState.JAMMED
+          : state.lockState === 'UNLOCKED' ? C.LockCurrentState.UNSECURED : C.LockCurrentState.SECURED
+      );
+      svc.getCharacteristic(C.LockTargetState)
+        .onGet(() => (state.lockState === 'UNLOCKED' ? C.LockTargetState.UNSECURED : C.LockTargetState.SECURED))
+        .onSet((val) => {
+          const wantLock = Number(val) === C.LockTargetState.SECURED;
+          state.lockState = wantLock ? 'LOCKED' : 'UNLOCKED';
+          svc.updateCharacteristic(C.LockCurrentState, wantLock ? C.LockCurrentState.SECURED : C.LockCurrentState.UNSECURED);
+          const fName = meta.hasYaleCustom ? 'customYaleDoorLock' : 'lock';
+          const opName = meta.hasYaleCustom ? (wantLock ? 'lockDoor' : 'unlockDoor') : (wantLock ? 'lock' : 'unlock');
+          this._scheduleControl(meta.entityId, 'lock', () => this._sendFeatureOp(meta, fName, opName));
+        });
+      return;
+    }
+
+    if (meta.hkKind === 'WindowCovering') {
+      const svc = acc.getService(S.WindowCovering) || acc.addService(S.WindowCovering, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.CurrentPosition).onGet(() => state.positionPct);
+      svc.getCharacteristic(C.PositionState).onGet(() => C.PositionState.STOPPED);
+      svc.getCharacteristic(C.TargetPosition)
+        .onGet(() => state.positionPct)
+        .onSet((val) => {
+          const pct = Math.max(0, Math.min(100, Math.round(Number(val) || 0)));
+          state.positionPct = pct;
+          svc.updateCharacteristic(C.CurrentPosition, pct);
+          this._scheduleControl(meta.entityId, 'blind_pos', () => {
+            if (meta.blindInstance) {
+              const span = Math.max(1, meta.fanMaxSpeed - meta.fanMinSpeed);
+              const rawVal = Math.round(meta.fanMinSpeed + (pct / 100) * span);
+              return this._sendFeatureOp(meta, 'range', 'setRangeValue', meta.blindInstance, { rangeValue: rawVal });
+            }
+            return this._sendFeatureOp(meta, 'percentage', 'setPercentage', null, { percentage: pct });
+          });
+        });
+      return;
+    }
+
+    if (meta.hkKind === 'GarageDoorOpener') {
+      const svc = acc.getService(S.GarageDoorOpener) || acc.addService(S.GarageDoorOpener, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.ObstructionDetected).onGet(() => false);
+      svc.getCharacteristic(C.CurrentDoorState).onGet(() =>
+        state.doorOpen ? C.CurrentDoorState.OPEN : C.CurrentDoorState.CLOSED
+      );
+      svc.getCharacteristic(C.TargetDoorState)
+        .onGet(() => (state.doorOpen ? C.TargetDoorState.OPEN : C.TargetDoorState.CLOSED))
+        .onSet((val) => {
+          const wantOpen = Number(val) === C.TargetDoorState.OPEN;
+          state.doorOpen = wantOpen;
+          svc.updateCharacteristic(C.CurrentDoorState, wantOpen ? C.CurrentDoorState.OPEN : C.CurrentDoorState.CLOSED);
+          this._scheduleControl(meta.entityId, 'garage', () => {
+            if (meta.garageModeInstance) {
+              return this._sendFeatureOp(meta, 'mode', 'setMode', meta.garageModeInstance, { mode: wantOpen ? 'GarageDoorPosition.Open' : 'GarageDoorPosition.Closed' });
+            }
+            return this._sendFeatureOp(meta, 'power', wantOpen ? 'turnOn' : 'turnOff');
+          });
+        });
+      return;
+    }
+
+    if (meta.hkKind === 'SecuritySystem') {
+      const svc = acc.getService(S.SecuritySystem) || acc.addService(S.SecuritySystem, meta.displayName);
+      entry.svc = svc;
+      const mapArm = (s, T) => {
+        if (s === 'ARMED_STAY') return T.STAY_ARM;
+        if (s === 'ARMED_AWAY') return T.AWAY_ARM;
+        if (s === 'ARMED_NIGHT') return T.NIGHT_ARM;
+        return T.DISARMED !== undefined ? T.DISARMED : T.DISARM;
+      };
+      svc.getCharacteristic(C.SecuritySystemCurrentState).onGet(() => mapArm(state.armState, C.SecuritySystemCurrentState));
+      svc.getCharacteristic(C.SecuritySystemTargetState)
+        .onGet(() => mapArm(state.armState, C.SecuritySystemTargetState))
+        .onSet((val) => {
+          const n = Number(val);
+          state.armState =
+            n === C.SecuritySystemTargetState.STAY_ARM ? 'ARMED_STAY'
+              : n === C.SecuritySystemTargetState.AWAY_ARM ? 'ARMED_AWAY'
+              : n === C.SecuritySystemTargetState.NIGHT_ARM ? 'ARMED_NIGHT' : 'DISARMED';
+          svc.updateCharacteristic(C.SecuritySystemCurrentState, mapArm(state.armState, C.SecuritySystemCurrentState));
+        });
+      return;
+    }
+
+    if (meta.hkKind === 'AirPurifier') {
+      const svc = acc.getService(S.AirPurifier) || acc.addService(S.AirPurifier, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.Active)
+        .onGet(() => (state.on ? C.Active.ACTIVE : C.Active.INACTIVE))
+        .onSet((val) => {
+          state.on = Number(val) === C.Active.ACTIVE;
+          svc.updateCharacteristic(C.CurrentAirPurifierState, state.on ? C.CurrentAirPurifierState.PURIFYING_AIR : C.CurrentAirPurifierState.INACTIVE);
+          this._scheduleControl(meta.entityId, 'power', () => this._sendFeatureOp(meta, 'power', state.on ? 'turnOn' : 'turnOff'));
+        });
+      svc.getCharacteristic(C.CurrentAirPurifierState).onGet(() =>
+        state.on ? C.CurrentAirPurifierState.PURIFYING_AIR : C.CurrentAirPurifierState.INACTIVE
+      );
+      svc.getCharacteristic(C.TargetAirPurifierState)
+        .onGet(() => (state.autoFan ? C.TargetAirPurifierState.AUTO : C.TargetAirPurifierState.MANUAL))
+        .onSet((val) => {
+          state.autoFan = Number(val) === C.TargetAirPurifierState.AUTO;
+          if (meta.autoInstance) {
+            this._scheduleControl(meta.entityId, 'autofan', () =>
+              this._sendFeatureOp(meta, 'toggle', state.autoFan ? 'turnOn' : 'turnOff', meta.autoInstance)
+            );
+          }
+        });
+      if (meta.fanSpeedInstance) {
+        const discreteMinStep = meta.fanMaxSpeed <= 12 ? Math.max(1, Math.floor(100 / Math.max(1, meta.fanMaxSpeed))) : 1;
+        svc.getCharacteristic(C.RotationSpeed)
+          .setProps({ minValue: 0, maxValue: 100, minStep: discreteMinStep })
+          .onGet(() => (state.on ? state.fanSpeedPct : 0))
+          .onSet((val) => {
+            const pct = Number(val) || 0;
+            if (pct <= 0) {
+              state.on = false;
+              svc.updateCharacteristic(C.Active, C.Active.INACTIVE);
+              this._scheduleControl(meta.entityId, 'power', () => this._sendFeatureOp(meta, 'power', 'turnOff'));
+              return;
+            }
+            state.on = true;
+            state.fanSpeedPct = pct;
+            svc.updateCharacteristic(C.Active, C.Active.ACTIVE);
+            const span = Math.max(1, meta.fanMaxSpeed - meta.fanMinSpeed);
+            const rawStep = Math.max(meta.fanMinSpeed, Math.min(meta.fanMaxSpeed, Math.round(meta.fanMinSpeed + (pct / 100) * span)));
+            this._scheduleControl(meta.entityId, 'fan_speed', async () => {
+              await this._sendFeatureOp(meta, 'power', 'turnOn');
+              await this._sendFeatureOp(meta, 'range', 'setRangeValue', meta.fanSpeedInstance, { rangeValue: rawStep });
+            });
+          });
+      }
+      if (meta.oscInstance) {
+        svc.getCharacteristic(C.SwingMode)
+          .onGet(() => (state.swing ? C.SwingMode.SWING_ENABLED : C.SwingMode.SWING_DISABLED))
+          .onSet((val) => {
+            state.swing = Number(val) === C.SwingMode.SWING_ENABLED;
+            this._scheduleControl(meta.entityId, 'osc', () =>
+              this._sendFeatureOp(meta, 'toggle', state.swing ? 'turnOn' : 'turnOff', meta.oscInstance)
+            );
+          });
+      }
+      return;
+    }
+
+    if (meta.hkKind === 'Valve') {
+      const svc = acc.getService(S.Valve) || acc.addService(S.Valve, meta.displayName);
+      entry.svc = svc;
+      svc.setCharacteristic(C.ValveType, C.ValveType.IRRIGATION);
+      svc.getCharacteristic(C.Active)
+        .onGet(() => (state.on ? C.Active.ACTIVE : C.Active.INACTIVE))
+        .onSet((val) => {
+          state.on = Number(val) === C.Active.ACTIVE;
+          svc.updateCharacteristic(C.InUse, state.on ? C.InUse.IN_USE : C.InUse.NOT_IN_USE);
+          this._scheduleControl(meta.entityId, 'power', () => this._sendFeatureOp(meta, 'power', state.on ? 'turnOn' : 'turnOff'));
+        });
+      svc.getCharacteristic(C.InUse).onGet(() => (state.on ? C.InUse.IN_USE : C.InUse.NOT_IN_USE));
+      return;
+    }
+
+    if (meta.hkKind === 'OccupancySensor') {
+      const svc = acc.getService(S.OccupancySensor) || acc.addService(S.OccupancySensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.OccupancyDetected).onGet(() =>
+        state.occupancyDetected ? C.OccupancyDetected.OCCUPANCY_DETECTED : C.OccupancyDetected.OCCUPANCY_NOT_DETECTED
+      );
+      return;
+    }
+
+    if (meta.hkKind === 'MotionSensor') {
+      const svc = acc.getService(S.MotionSensor) || acc.addService(S.MotionSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.MotionDetected).onGet(() => Boolean(state.motionDetected));
+      return;
+    }
+
+    if (meta.hkKind === 'ContactSensor') {
+      const svc = acc.getService(S.ContactSensor) || acc.addService(S.ContactSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.ContactSensorState).onGet(() =>
+        state.contactOpen ? C.ContactSensorState.CONTACT_NOT_DETECTED : C.ContactSensorState.CONTACT_DETECTED
+      );
+      return;
+    }
+
+    if (meta.hkKind === 'LeakSensor') {
+      const svc = acc.getService(S.LeakSensor) || acc.addService(S.LeakSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.LeakDetected).onGet(() =>
+        state.waterAlarm ? C.LeakDetected.LEAK_DETECTED : C.LeakDetected.LEAK_NOT_DETECTED
+      );
+      return;
+    }
+
+    if (meta.hkKind === 'SmokeSensor') {
+      const svc = acc.getService(S.SmokeSensor) || acc.addService(S.SmokeSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.SmokeDetected).onGet(() =>
+        state.fireAlarm ? C.SmokeDetected.SMOKE_DETECTED : C.SmokeDetected.SMOKE_NOT_DETECTED
+      );
+      return;
+    }
+
+    if (meta.hkKind === 'CarbonMonoxideSensor') {
+      const svc = acc.getService(S.CarbonMonoxideSensor) || acc.addService(S.CarbonMonoxideSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.CarbonMonoxideDetected).onGet(() =>
+        state.coAlarm ? C.CarbonMonoxideDetected.CO_LEVELS_ABNORMAL : C.CarbonMonoxideDetected.CO_LEVELS_NORMAL
+      );
+      return;
+    }
+
+    if (meta.hkKind === 'HumiditySensor') {
+      const svc = acc.getService(S.HumiditySensor) || acc.addService(S.HumiditySensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.CurrentRelativeHumidity).onGet(() => state.humidityPct);
+      return;
+    }
+
+    if (meta.hkKind === 'LightSensor') {
+      const svc = acc.getService(S.LightSensor) || acc.addService(S.LightSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.CurrentAmbientLightLevel).onGet(() => Math.max(0.0001, Number(state.lux) || 0.0001));
+      return;
+    }
+
+    if (meta.hkKind === 'TemperatureSensor') {
+      const svc = acc.getService(S.TemperatureSensor) || acc.addService(S.TemperatureSensor, meta.displayName);
+      entry.svc = svc;
+      svc.getCharacteristic(C.CurrentTemperature).onGet(() => state.currentTempC);
+      return;
+    }
 
     if (meta.hkKind === 'Thermostat') {
       const svc = acc.getService(S.Thermostat) || acc.addService(S.Thermostat, meta.displayName);
@@ -951,9 +1438,11 @@ class AlexaInboundManager {
     if (!Array.isArray(features) || !entry.svc) return;
     const C = this.api.hap.Characteristic;
     const { meta, state, svc } = entry;
+    let doorbellRang = false;
 
     for (const f of features) {
       if (!f || !Array.isArray(f.properties)) continue;
+      const fname = String(f.name || '');
       for (const p of f.properties) {
         if (!p) continue;
         if (p.__typename === 'Power' && p.powerStateValue) {
@@ -975,20 +1464,136 @@ class AlexaInboundManager {
         } else if (p.__typename === 'TemperatureSensor' && p.value && typeof p.value.value === 'number') {
           const v = p.value.scale === 'FAHRENHEIT' ? ((p.value.value - 32) * 5) / 9 : p.value.value;
           state.currentTempC = Number(v.toFixed(1));
-        } else if (p.__typename === 'RangeValue' && f.instance === meta.fanSpeedInstance && p.rangeValue && typeof p.rangeValue.value === 'number') {
+        } else if (p.__typename === 'RelativeHumidity' && p.relativeHumidityValue && typeof p.relativeHumidityValue.value === 'number') {
+          state.humidityPct = Math.max(0, Math.min(100, Math.round(p.relativeHumidityValue.value)));
+        } else if (p.__typename === 'Illuminance' && p.illuminanceValue && typeof p.illuminanceValue.value === 'number') {
+          state.lux = Math.max(0.0001, Number(p.illuminanceValue.value));
+        } else if (p.__typename === 'RangeValue' && p.rangeValue && typeof p.rangeValue.value === 'number') {
           const raw = p.rangeValue.value;
-          const pct = Math.max(1, Math.min(100, Math.round((raw / Math.max(1, meta.fanMaxSpeed)) * 100)));
-          state.fanSpeedPct = pct;
+          const pct = Math.max(0, Math.min(100, Math.round((raw / Math.max(1, meta.fanMaxSpeed)) * 100)));
+          if (f.instance === meta.blindInstance || meta.hkKind === 'WindowCovering') {
+            state.positionPct = pct;
+          } else if (f.instance === meta.fanSpeedInstance) {
+            state.fanSpeedPct = Math.max(1, pct);
+          }
+        } else if (p.__typename === 'Percentage' && typeof p.percentageValue === 'number') {
+          state.positionPct = Math.max(0, Math.min(100, Math.round(p.percentageValue)));
         } else if (p.__typename === 'ToggleState' && p.toggleStateValue) {
           if (f.instance === meta.oscInstance) state.swing = p.toggleStateValue === 'ON';
           if (f.instance === meta.autoInstance) state.autoFan = p.toggleStateValue === 'ON';
+        } else if (p.__typename === 'Mode' && p.modeValue && p.modeValue.value) {
+          if (meta.hkKind === 'GarageDoorOpener') {
+            state.doorOpen = /open/i.test(String(p.modeValue.value));
+          }
+        } else if (p.__typename === 'Lock' && p.lockState) {
+          state.lockState = String(p.lockState).toUpperCase();
+        } else if (p.__typename === 'DetectionState' && p.detectionStateValue) {
+          const detected = p.detectionStateValue === 'DETECTED';
+          if (fname === 'contactSensor' || meta.hkKind === 'ContactSensor') {
+            state.contactOpen = detected;
+          } else if (fname === 'objectDetection' || meta.hkKind === 'OccupancySensor') {
+            state.occupancyDetected = detected;
+          } else {
+            state.motionDetected = detected;
+            if (meta.hasPresence && !fname) state.occupancyDetected = detected;
+          }
+        } else if (p.__typename === 'Snapshot' && p.snapshotValue && p.snapshotValue.uri) {
+          state.snapshotUri = p.snapshotValue.uri;
+        } else if (p.__typename === 'Battery' && p.batteryValue && typeof p.batteryValue.levelPercentage === 'number') {
+          state.batteryPct = Math.max(0, Math.min(100, Math.round(p.batteryValue.levelPercentage)));
+        } else if (p.__typename === 'ArmState' && p.armStateValue) {
+          state.armState = String(p.armStateValue).toUpperCase();
+        } else if (p.__typename === 'WaterAlarm' && p.waterAlarmValue) {
+          state.waterAlarm = p.waterAlarmValue === 'ALARM';
+        } else if (p.__typename === 'FireAlarm' && p.fireAlarmValue) {
+          state.fireAlarm = p.fireAlarmValue === 'ALARM';
+        } else if (p.__typename === 'CarbonMonoxideAlarm' && p.carbonMonoxideAlarmValue) {
+          state.coAlarm = p.carbonMonoxideAlarmValue === 'ALARM';
+        }
+
+        if (fname === 'doorbell' && p.timeOfLastChange) {
+          if (state.lastDoorbellChange && state.lastDoorbellChange !== p.timeOfLastChange) {
+            doorbellRang = true;
+          }
+          state.lastDoorbellChange = p.timeOfLastChange;
         }
       }
     }
 
-    // Push silent UI updates to Apple HomeKit
     try {
-      if (meta.hkKind === 'Thermostat') {
+      if (entry.motionSvc) entry.motionSvc.updateCharacteristic(C.MotionDetected, Boolean(state.motionDetected));
+      if (entry.occupancySvc) {
+        entry.occupancySvc.updateCharacteristic(
+          C.OccupancyDetected,
+          state.occupancyDetected ? C.OccupancyDetected.OCCUPANCY_DETECTED : C.OccupancyDetected.OCCUPANCY_NOT_DETECTED
+        );
+      }
+      if (entry.contactSvc) {
+        entry.contactSvc.updateCharacteristic(
+          C.ContactSensorState,
+          state.contactOpen ? C.ContactSensorState.CONTACT_NOT_DETECTED : C.ContactSensorState.CONTACT_DETECTED
+        );
+      }
+      if (entry.humiditySvc) entry.humiditySvc.updateCharacteristic(C.CurrentRelativeHumidity, state.humidityPct);
+      if (entry.batterySvc) {
+        entry.batterySvc.updateCharacteristic(C.BatteryLevel, state.batteryPct);
+        entry.batterySvc.updateCharacteristic(
+          C.StatusLowBattery,
+          state.batteryPct <= 20 ? C.StatusLowBattery.BATTERY_LEVEL_LOW : C.StatusLowBattery.BATTERY_LEVEL_NORMAL
+        );
+      }
+
+      if (meta.hkKind === 'Doorbell') {
+        if (doorbellRang) {
+          svc.updateCharacteristic(C.ProgrammableSwitchEvent, C.ProgrammableSwitchEvent.SINGLE_PRESS);
+        }
+      } else if (meta.hkKind === 'Camera') {
+        // Companion sensors & CameraController handle snapshots and motion/presence events
+      } else if (meta.hkKind === 'LockMechanism') {
+        const cur = state.lockState === 'JAMMED' ? C.LockCurrentState.JAMMED
+          : state.lockState === 'UNLOCKED' ? C.LockCurrentState.UNSECURED : C.LockCurrentState.SECURED;
+        svc.updateCharacteristic(C.LockCurrentState, cur);
+        svc.updateCharacteristic(C.LockTargetState, state.lockState === 'UNLOCKED' ? C.LockTargetState.UNSECURED : C.LockTargetState.SECURED);
+      } else if (meta.hkKind === 'WindowCovering') {
+        svc.updateCharacteristic(C.CurrentPosition, state.positionPct);
+        svc.updateCharacteristic(C.TargetPosition, state.positionPct);
+      } else if (meta.hkKind === 'GarageDoorOpener') {
+        svc.updateCharacteristic(C.CurrentDoorState, state.doorOpen ? C.CurrentDoorState.OPEN : C.CurrentDoorState.CLOSED);
+        svc.updateCharacteristic(C.TargetDoorState, state.doorOpen ? C.TargetDoorState.OPEN : C.TargetDoorState.CLOSED);
+      } else if (meta.hkKind === 'SecuritySystem') {
+        const cur = state.armState === 'ARMED_STAY' ? C.SecuritySystemCurrentState.STAY_ARM
+          : state.armState === 'ARMED_AWAY' ? C.SecuritySystemCurrentState.AWAY_ARM
+          : state.armState === 'ARMED_NIGHT' ? C.SecuritySystemCurrentState.NIGHT_ARM
+          : C.SecuritySystemCurrentState.DISARMED;
+        svc.updateCharacteristic(C.SecuritySystemCurrentState, cur);
+      } else if (meta.hkKind === 'AirPurifier') {
+        svc.updateCharacteristic(C.Active, state.on ? C.Active.ACTIVE : C.Active.INACTIVE);
+        svc.updateCharacteristic(C.CurrentAirPurifierState, state.on ? C.CurrentAirPurifierState.PURIFYING_AIR : C.CurrentAirPurifierState.INACTIVE);
+        svc.updateCharacteristic(C.TargetAirPurifierState, state.autoFan ? C.TargetAirPurifierState.AUTO : C.TargetAirPurifierState.MANUAL);
+        if (meta.fanSpeedInstance) svc.updateCharacteristic(C.RotationSpeed, state.on ? state.fanSpeedPct : 0);
+        if (meta.oscInstance) svc.updateCharacteristic(C.SwingMode, state.swing ? C.SwingMode.SWING_ENABLED : C.SwingMode.SWING_DISABLED);
+      } else if (meta.hkKind === 'Valve') {
+        svc.updateCharacteristic(C.Active, state.on ? C.Active.ACTIVE : C.Active.INACTIVE);
+        svc.updateCharacteristic(C.InUse, state.on ? C.InUse.IN_USE : C.InUse.NOT_IN_USE);
+      } else if (meta.hkKind === 'OccupancySensor') {
+        svc.updateCharacteristic(C.OccupancyDetected, state.occupancyDetected ? C.OccupancyDetected.OCCUPANCY_DETECTED : C.OccupancyDetected.OCCUPANCY_NOT_DETECTED);
+      } else if (meta.hkKind === 'MotionSensor') {
+        svc.updateCharacteristic(C.MotionDetected, Boolean(state.motionDetected));
+      } else if (meta.hkKind === 'ContactSensor') {
+        svc.updateCharacteristic(C.ContactSensorState, state.contactOpen ? C.ContactSensorState.CONTACT_NOT_DETECTED : C.ContactSensorState.CONTACT_DETECTED);
+      } else if (meta.hkKind === 'LeakSensor') {
+        svc.updateCharacteristic(C.LeakDetected, state.waterAlarm ? C.LeakDetected.LEAK_DETECTED : C.LeakDetected.LEAK_NOT_DETECTED);
+      } else if (meta.hkKind === 'SmokeSensor') {
+        svc.updateCharacteristic(C.SmokeDetected, state.fireAlarm ? C.SmokeDetected.SMOKE_DETECTED : C.SmokeDetected.SMOKE_NOT_DETECTED);
+      } else if (meta.hkKind === 'CarbonMonoxideSensor') {
+        svc.updateCharacteristic(C.CarbonMonoxideDetected, state.coAlarm ? C.CarbonMonoxideDetected.CO_LEVELS_ABNORMAL : C.CarbonMonoxideDetected.CO_LEVELS_NORMAL);
+      } else if (meta.hkKind === 'HumiditySensor') {
+        svc.updateCharacteristic(C.CurrentRelativeHumidity, state.humidityPct);
+      } else if (meta.hkKind === 'LightSensor') {
+        svc.updateCharacteristic(C.CurrentAmbientLightLevel, Math.max(0.0001, Number(state.lux) || 0.0001));
+      } else if (meta.hkKind === 'TemperatureSensor') {
+        svc.updateCharacteristic(C.CurrentTemperature, state.currentTempC);
+      } else if (meta.hkKind === 'Thermostat') {
         svc.updateCharacteristic(C.CurrentTemperature, state.currentTempC);
         svc.updateCharacteristic(C.TargetTemperature, state.targetTempC);
         const curHc = !state.on || state.thermoMode === 'OFF'
@@ -1020,7 +1625,7 @@ class AlexaInboundManager {
         if (meta.hkKind === 'Outlet') svc.updateCharacteristic(C.OutletInUse, state.on);
       }
     } catch {
-      // Ignore non-fatal cleanup error
+      // Ignore non-fatal characteristic cleanup error
     }
   }
 }
