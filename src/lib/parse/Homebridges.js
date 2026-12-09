@@ -15,8 +15,13 @@ function Homebridges(devices, context) {
   // debug("Homebridges", devices);
   this.homebridges = [];
   devices.forEach(function (element) {
-    if (context.instanceDenylist?.find(x => x.toLowerCase() === element.instance.txt.id.toLowerCase())) {
-      context.log(`INFO: InstanceDenyList - deny => ${element.instance.txt.id}`);
+    const instId = String(element?.instance?.txt?.id || '');
+    const instMd = String(element?.instance?.txt?.md || element?.instance?.name || '');
+    if (
+      context.instanceDenylist?.find(x => x.toLowerCase() === instId.toLowerCase()) ||
+      (context.autoExcludeSandboxes && /3d\s*digital\s*twin|virtualsmartworld|sandbox/i.test(instMd))
+    ) {
+      context.log(`INFO: InstanceDenyList - deny => ${instId}`);
       return;
     }
     var homebridge = new Homebridge(element, context);

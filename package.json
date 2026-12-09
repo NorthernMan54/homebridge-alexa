@@ -55,7 +55,9 @@
     "debug": "4.4.3",
     "hap-node-client": "^0.2.9",
     "is-my-json-valid": "2.20.6",
-    "mqtt": "5.15.0"
+    "mqtt": "5.15.0",
+    "alexa-remote2": "^5.10.3",
+    "alexa-cookie2": "^5.0.6"
   },
   "author": "NorthernMan54",
   "license": "Apache-2.0",
