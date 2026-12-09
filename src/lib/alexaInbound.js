@@ -415,7 +415,7 @@ class AlexaInboundManager {
     const blindRangeCap = rangeCaps.find((c) => /blind|shade|curtain|position|lift|open/i.test(String(c.instance || ''))) ||
       ((primaryCat === 'INTERIOR_BLIND' || primaryCat === 'EXTERIOR_BLIND') ? rangeCaps[0] : null);
     const hasBlind = primaryCat === 'INTERIOR_BLIND' || primaryCat === 'EXTERIOR_BLIND' || Boolean(blindRangeCap);
-    const hasGarage = primaryCat === 'GARAGE_DOOR' || (ifaces.has('Alexa.ModeController') && /garage|door/i.test(JSON.stringify(caps)));
+    const hasGarage = primaryCat === 'GARAGE_DOOR' || caps.some((c) => c && c.interfaceName === 'Alexa.ModeController' && /garage/i.test(String(c.instance || '')));
     const hasValve = primaryCat === 'VALVE' || primaryCat === 'SPRINKLER' || /sprinkler|irrigation|faucet|valve/i.test(`${primaryCat} ${desc}`);
 
     const anySupported = (
