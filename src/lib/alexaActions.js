@@ -126,6 +126,24 @@ function alexaDiscovery(message, callback) {
         if (ep && ep.endpointId) this.platform.exportedEndpointIds.add(ep.endpointId);
       }
     }
+    if (this.api && this.api.user && typeof this.api.user.storagePath === 'function') {
+      try {
+        const fsOut = require('fs');
+        const pathOut = require('path');
+        const outFile = pathOut.join(this.api.user.storagePath(), 'persist', 'alexa-outbound-inventory.json');
+        fsOut.mkdirSync(pathOut.dirname(outFile), { recursive: true });
+        const outItems = (response.event.payload.endpoints || []).map((ep) => ({
+          id: ep.endpointId,
+          name: ep.friendlyName,
+          manufacturer: ep.manufacturerName || 'Homebridge',
+          category: (Array.isArray(ep.displayCategories) && ep.displayCategories[0]) || 'OTHER',
+          description: ep.description || ''
+        }));
+        fsOut.writeFileSync(outFile, JSON.stringify({ updatedAt: new Date().toISOString(), outbound: outItems }, null, 2));
+      } catch {
+        // Non-fatal UI outbound cache write
+      }
+    }
 
     var deleteSeen = [];
 

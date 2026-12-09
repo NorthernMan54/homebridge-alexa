@@ -4,20 +4,34 @@
 const fs = require('fs');
 const path = require('path');
 
-function readAlexaDuplexInventory(storagePath) {
-  const invPath = path.join(storagePath || '', 'persist', 'alexa-duplex-inventory.json');
-  const authPath = path.join(storagePath || '', 'persist', 'alexa-inbound-auth.json');
-  let inventory = { updatedAt: null, outboundCount: 0, inbound: [], filtered: [] };
-  if (storagePath && fs.existsSync(invPath)) {
-    try {
-      inventory = JSON.parse(fs.readFileSync(invPath, 'utf8'));
-    } catch {
-      // Ignore unreadable cache
+function readJsonSafe(p, fallback) {
+  try {
+    if (p && fs.existsSync(p)) {
+      return JSON.parse(fs.readFileSync(p, 'utf8'));
     }
+  } catch {
+    // Ignore malformed cache
   }
+  return fallback;
+}
+
+function readAlexaDuplexInventory(storagePath) {
+  const base = storagePath || process.env.HOMEBRIDGE_STORAGE_PATH || '/var/lib/homebridge';
+  const invPath = path.join(base, 'persist', 'alexa-duplex-inventory.json');
+  const outPath = path.join(base, 'persist', 'alexa-outbound-inventory.json');
+  const authPath = path.join(base, 'persist', 'alexa-inbound-auth.json');
+
+  const inv = readJsonSafe(invPath, { updatedAt: null, outboundCount: 0, inbound: [], filtered: [] });
+  const outInv = readJsonSafe(outPath, { updatedAt: null, outbound: [] });
+  const outboundList = Array.isArray(outInv.outbound) ? outInv.outbound : [];
+
   return {
-    authLinked: Boolean(storagePath && fs.existsSync(authPath)),
-    ...inventory
+    authLinked: fs.existsSync(authPath),
+    updatedAt: inv.updatedAt || outInv.updatedAt || null,
+    outboundCount: outboundList.length || inv.outboundCount || 0,
+    outbound: outboundList,
+    inbound: Array.isArray(inv.inbound) ? inv.inbound : [],
+    filtered: Array.isArray(inv.filtered) ? inv.filtered : []
   };
 }
 
@@ -25,7 +39,7 @@ let HomebridgePluginUiServer;
 try {
   ({ HomebridgePluginUiServer } = require('@homebridge/plugin-ui-utils'));
 } catch {
-  HomebridgePluginUiServer = null;
+  HomebridgePluginUiServer = undefined;
 }
 
 if (HomebridgePluginUiServer) {
@@ -38,31 +52,45 @@ if (HomebridgePluginUiServer) {
   }
   (() => new AlexaDuplexUiServer())();
 } else {
-  // Native zero-dependency Homebridge UI v4/v5 child_process.fork IPC handler
-  const storagePath = process.env.HOMEBRIDGE_STORAGE_PATH || '/var/lib/homebridge';
   const handlers = {
-    '/duplex-inventory': async () => readAlexaDuplexInventory(storagePath)
+    '/duplex-inventory': async () => readAlexaDuplexInventory(process.env.HOMEBRIDGE_STORAGE_PATH)
   };
 
-  process.on('message', async (msg) => {
-    if (!msg || typeof msg !== 'object') return;
-    if (msg.action === 'request' && msg.payload) {
-      const { id, path: reqPath, body } = msg.payload;
-      const fn = handlers[reqPath];
-      try {
-        const data = fn ? await fn(body) : { error: 'Unknown route' };
-        if (process.send) {
-          process.send({ action: 'response', payload: { id, data } });
-        }
-      } catch (err) {
-        if (process.send) {
-          process.send({ action: 'error', payload: { id, message: err.message } });
-        }
+  process.addListener('message', async (request) => {
+    if (!request || request.action !== 'request') return;
+    const fn = handlers[request.path];
+    if (!fn) {
+      if (process.send) {
+        process.send({
+          action: 'response',
+          payload: { requestId: request.requestId, success: false, data: { message: 'Not Found', path: request.path } }
+        });
+      }
+      return;
+    }
+    try {
+      const data = await fn(request.body || {});
+      if (process.send) {
+        process.send({
+          action: 'response',
+          payload: { requestId: request.requestId, success: true, data }
+        });
+      }
+    } catch (err) {
+      if (process.send) {
+        process.send({
+          action: 'response',
+          payload: { requestId: request.requestId, success: false, data: { message: err.message } }
+        });
       }
     }
   });
 
+  process.on('disconnect', () => {
+    process.kill(process.pid, 'SIGTERM');
+  });
+
   if (process.send) {
-    process.send({ action: 'ready' });
+    process.send({ action: 'ready', payload: { server: true } });
   }
 }
