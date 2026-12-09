@@ -120,7 +120,7 @@ Accessory.prototype.toAlexa = function (context) {
       (service.name === "Alexa" && service.service === "Contact Sensor" && service.info.Manufacturer === "homebridge-alexa") ||
       this.info?.Manufacturer === "homebridge-alexa-inbound" ||
       String(this.info?.SerialNumber || "").startsWith("ALX-IN-") ||
-      (!context?.opt?.exportSandboxToCloud && String(this.info?.SerialNumber || "").startsWith("TWIN-"))
+      (!context?.opt?.exportSandboxToCloud && (String(this.info?.SerialNumber || "").startsWith("TWIN-") || this.info?.Manufacturer === "VirtualSmartWorld 3D Twin"))
     ) {
       // Skip the Alexa contact sensors made by the plugin
     } else {
