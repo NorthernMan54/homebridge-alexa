@@ -631,6 +631,7 @@ class AlexaInboundManager {
       }
     }`;
 
+    const pollStartedAt = Date.now();
     const res = await this.postGraphQL(query, undefined, 15000);
     const items = (((res || {}).data || {}).endpoints || {}).items;
     if (!Array.isArray(items)) {
@@ -660,7 +661,7 @@ class AlexaInboundManager {
       const meta = decision.meta;
       const entry = this._ensureHomeKitAccessory(meta);
       activeUuids.add(entry.uuid);
-      this._applyGraphQlFeaturesToState(entry, item.features || []);
+      this._applyGraphQlFeaturesToState(entry, item.features || [], pollStartedAt);
     }
 
     // Prune any previously-imported ALX-IN-* accessory that no longer exists in Alexa
@@ -748,6 +749,11 @@ class AlexaInboundManager {
         meta,
         svc: null,
         bound: false,
+        lastMutationAt: 0,
+        settleUntil: 0,
+        inFlightOps: 0,
+        pendingSlots: new Set(),
+        expected: null,
         state: {
           on: false,
           brightness: 100,
@@ -1310,6 +1316,7 @@ class AlexaInboundManager {
             const mired = Math.max(153, Math.min(454, Math.round(Number(val) || 250)));
             state.mired = mired;
             state.saturation = 0;
+            if (meta.hasColor) svc.updateCharacteristic(C.Saturation, 0);
             const kelvin = Math.max(2200, Math.min(6500, Math.round(1000000 / mired / 50) * 50));
             this._scheduleControl(meta.entityId, 'color_or_cct', () =>
               this._sendCctOp(meta, state, kelvin)
@@ -1405,17 +1412,84 @@ class AlexaInboundManager {
     }, 240);
   }
 
+  _markEntityMutation(entry) {
+    if (!entry) return;
+    entry.lastMutationAt = Date.now();
+    entry.expected = {
+      on: entry.state.on,
+      brightness: entry.state.brightness,
+      fanSpeedPct: entry.state.fanSpeedPct,
+      positionPct: entry.state.positionPct,
+      targetTempC: entry.state.targetTempC,
+      thermoMode: entry.state.thermoMode,
+      lockState: entry.state.lockState,
+      doorOpen: entry.state.doorOpen
+    };
+  }
+
+  _hasPollConverged(entry, candidate) {
+    const exp = entry && entry.expected;
+    if (!exp) return true;
+    const kind = entry.meta && entry.meta.hkKind;
+    if (kind === 'Lightbulb') {
+      if (Boolean(candidate.on) !== Boolean(exp.on)) return false;
+      if (exp.on && entry.meta.hasBrightness && Math.abs((candidate.brightness ?? 100) - (exp.brightness ?? 100)) > 2) {
+        return false;
+      }
+      return true;
+    }
+    if (kind === 'Fanv2' || kind === 'AirPurifier') {
+      if (Boolean(candidate.on) !== Boolean(exp.on)) return false;
+      if (exp.on && entry.meta.fanSpeedInstance && Math.abs((candidate.fanSpeedPct ?? 0) - (exp.fanSpeedPct ?? 0)) > 4) {
+        return false;
+      }
+      return true;
+    }
+    if (kind === 'WindowCovering') {
+      return Math.abs((candidate.positionPct ?? 0) - (exp.positionPct ?? 0)) <= 3;
+    }
+    if (kind === 'Thermostat') {
+      return Boolean(candidate.on) === Boolean(exp.on) && Math.abs((candidate.targetTempC ?? 22) - (exp.targetTempC ?? 22)) <= 1;
+    }
+    if (kind === 'LockMechanism') {
+      return candidate.lockState === exp.lockState;
+    }
+    if (kind === 'GarageDoorOpener') {
+      return Boolean(candidate.doorOpen) === Boolean(exp.doorOpen);
+    }
+    return Boolean(candidate.on) === Boolean(exp.on);
+  }
+
   _scheduleControl(entityId, slot, fn, delayMs = 240) {
     const key = `${entityId}:${slot}`;
+    const entry = this.managedEntities.get(entityId);
+    if (entry) {
+      if (!entry.pendingSlots) entry.pendingSlots = new Set();
+      entry.pendingSlots.add(slot);
+      this._markEntityMutation(entry);
+    }
     if (this.coalesceTimers.has(key)) clearTimeout(this.coalesceTimers.get(key));
     this.coalesceTimers.set(
       key,
       setTimeout(async () => {
         this.coalesceTimers.delete(key);
+        if (entry) {
+          entry.pendingSlots.delete(slot);
+          entry.inFlightOps = (entry.inFlightOps || 0) + 1;
+          this._markEntityMutation(entry);
+        }
         try {
           await fn();
         } catch (e) {
           this.log.warn(`[AlexaDuplex-Inbound] Command error (${key}): ${e.message}`);
+        } finally {
+          if (entry) {
+            entry.inFlightOps = Math.max(0, (entry.inFlightOps || 1) - 1);
+            const now = Date.now();
+            entry.lastMutationAt = now;
+            entry.settleUntil = now + 1200; // 1.2s post-ACK max settle; releases at 0ms on convergence match
+            this._markEntityMutation(entry);
+          }
         }
       }, delayMs)
     );
@@ -1458,10 +1532,21 @@ class AlexaInboundManager {
     return true;
   }
 
-  _applyGraphQlFeaturesToState(entry, features) {
+  _applyGraphQlFeaturesToState(entry, features, pollStartedAt = Date.now()) {
     if (!Array.isArray(features) || !entry.svc) return;
     const C = this.api.hap.Characteristic;
-    const { meta, state, svc } = entry;
+    const { meta, svc } = entry;
+
+    // 1. Discard stale polls that started before the latest local mutation, or while a write is actively queued/in-flight
+    const hasPendingOrInFlight = (entry.pendingSlots && entry.pendingSlots.size > 0) || (entry.inFlightOps || 0) > 0;
+    const isPreMutationPoll = (entry.lastMutationAt || 0) > 0 && pollStartedAt < entry.lastMutationAt;
+    if (hasPendingOrInFlight || isPreMutationPoll) {
+      return;
+    }
+
+    // Parse incoming poll into a candidate clone first so we can check post-ACK convergence without clobbering state
+    const inSettleWindow = Date.now() < (entry.settleUntil || 0);
+    const state = inSettleWindow ? Object.assign({}, entry.state) : entry.state;
     let doorbellRang = false;
 
     for (const f of features) {
@@ -1542,6 +1627,17 @@ class AlexaInboundManager {
           state.lastDoorbellChange = p.timeOfLastChange;
         }
       }
+    }
+
+    if (inSettleWindow) {
+      if (!this._hasPollConverged(entry, state)) {
+        // Amazon GraphQL cache still returning pre-ACK snapshot inside 1.2s settle window; skip bounce!
+        return;
+      }
+      // Poll converged early -> release settle window immediately (0ms leftover lock) and commit state!
+      entry.settleUntil = 0;
+      entry.expected = null;
+      Object.assign(entry.state, state);
     }
 
     try {

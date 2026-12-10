@@ -157,6 +157,13 @@ function alexaDiscovery(message, callback) {
       }
     }
 
+    if (response && response.event.payload.endpoints.length >= 1) {
+      this._lastGoodEndpoints = response.event.payload.endpoints;
+    } else if (response && Array.isArray(this._lastGoodEndpoints) && this._lastGoodEndpoints.length > 0 && process.uptime() > 60) {
+      debug("Transient empty HAP mDNS refresh; retaining %s cached endpoints", this._lastGoodEndpoints.length);
+      response.event.payload.endpoints = this._lastGoodEndpoints;
+    }
+
     if (response && response.event.payload.endpoints.length < 1) {
       this.log.error("ERROR: HAP Discovery failed, please review config");
     } else {
