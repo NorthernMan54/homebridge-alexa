@@ -1,5 +1,12 @@
 /* global Buffer */
 'use strict';
+/* [HAP_CAMERA_CONTROLLER_BRIDGE_V1] */
+const { spawn } = require('child_process');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const FALLBACK_JPEG = Buffer.from('/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=', 'base64');
+
 
 const http = require('http');
 const EventEmitter = require('events');
@@ -45,6 +52,9 @@ class Alexa3DShowcasePlatform extends EventEmitter {
     this.svcMap = new Map();
     this.devices = new Map();
     this.sseClients = new Set();
+    this.latestCamFrames = new Map();
+    this.activeStreams = new Map();
+    this.frameTmpDir = os.tmpdir();
     for (const d of DEFAULT_ASH_21_DEVICES) {
       this.devices.set(d.id, Object.assign({}, d));
     }
@@ -139,6 +149,9 @@ class Alexa3DShowcasePlatform extends EventEmitter {
       const svcType = this._serviceForKind(dev.kind);
       const svc = acc.getService(svcType) || acc.addService(svcType, dev.name);
       this._bindHapService(svc, dev);
+      if ((dev.kind === 'camera' || dev.kind === 'doorbell') && this.api.hap.CameraController && typeof acc.configureController === 'function') {
+        this._attachHapCameraController(acc, dev);
+      }
       this.svcMap.set(dev.id, svc);
       this._pushStateToHap(dev);
 
@@ -150,6 +163,117 @@ class Alexa3DShowcasePlatform extends EventEmitter {
     if (toRegister.length > 0) {
       this.api.registerPlatformAccessories(PLUGIN_NAME, SHOWCASE_PLATFORM_NAME, toRegister);
     }
+  }
+
+
+  _getLiveOrSyntheticJpeg(kind, width, height, cb) {
+    const existing = this.latestCamFrames.get(kind) || this.latestCamFrames.get('camera');
+    if (existing && existing.length > 120) {
+      cb(undefined, existing);
+      return;
+    }
+    const jpgPath = path.join(this.frameTmpDir, `twin_ash_${kind}.jpg`);
+    const w = Math.max(320, Number(width) || 640);
+    const h = Math.max(180, Number(height) || 360);
+    const ff = spawn('ffmpeg', [
+      '-y', '-f', 'lavfi', '-i', `color=c=0x0f172a:s=${w}x${h}:d=0.1`,
+      '-frames:v', '1', '-q:v', '5', jpgPath,
+    ], { stdio: 'ignore' });
+    ff.on('error', () => cb(undefined, FALLBACK_JPEG));
+    ff.on('close', () => {
+      try {
+        const buf = fs.readFileSync(jpgPath);
+        this.latestCamFrames.set(kind, buf);
+        cb(undefined, buf);
+      } catch {
+        cb(undefined, FALLBACK_JPEG);
+      }
+    });
+  }
+
+  _attachHapCameraController(acc, dev) {
+    try {
+      const hap = this.api.hap;
+      const kind = dev.kind === 'doorbell' ? 'doorbell' : 'camera';
+      const self = this;
+      const delegate = {
+        handleSnapshotRequest(request, callback) {
+          self._getLiveOrSyntheticJpeg(kind, request.width, request.height, callback);
+        },
+        prepareStream(request, callback) {
+          const sessionId = request.sessionID;
+          const v = request.video || {};
+          const localVPort = 45000 + Math.floor(Math.random() * 4000);
+          self.activeStreams.set(sessionId, {
+            kind,
+            targetAddress: request.targetAddress,
+            targetVideoPort: v.port,
+            videoKey: Buffer.concat([v.srtp_key || Buffer.alloc(16), v.srtp_salt || Buffer.alloc(14)]),
+            localVideoPort: localVPort,
+            proc: null,
+          });
+          callback(undefined, {
+            video: {
+              port: localVPort,
+              ssrc: hap.CameraController.generateSynchronisationSource(),
+              srtp_key: v.srtp_key,
+              srtp_salt: v.srtp_salt,
+            },
+          });
+        },
+        handleStreamRequest(request, callback) {
+          const sessionId = request.sessionID;
+          const sess = self.activeStreams.get(sessionId);
+          if (request.type === 'start' && sess) {
+            const jpgPath = path.join(self.frameTmpDir, `twin_ash_${sess.kind}.jpg`);
+            if (!fs.existsSync(jpgPath)) {
+              try {
+                fs.writeFileSync(jpgPath, self.latestCamFrames.get(sess.kind) || FALLBACK_JPEG);
+              } catch { /* ignore */ }
+            }
+            const v = request.video || {};
+            const w = Math.min(1280, Number(v.width) || 640);
+            const h = Math.min(720, Number(v.height) || 360);
+            const fps = Math.min(15, Number(v.fps) || 10);
+            const srtpB64 = sess.videoKey.toString('base64');
+            try {
+              sess.proc = spawn('ffmpeg', [
+                '-re', '-f', 'image2', '-loop', '1', '-framerate', String(fps), '-i', jpgPath,
+                '-vf', `scale=${w}:${h}`,
+                '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-preset', 'ultrafast', '-tune', 'zerolatency',
+                '-b:v', '500k', '-payload_type', String(v.pt || 99),
+                '-f', 'rtp', '-srtp_out_suite', 'AES_CM_128_HMAC_SHA1_80', '-srtp_out_params', srtpB64,
+                `srtp://${sess.targetAddress}:${sess.targetVideoPort}?rtcpport=${sess.targetVideoPort}&pkt_size=1316`,
+              ], { stdio: 'ignore' });
+              sess.proc.on('error', () => {});
+            } catch { /* ignore */ }
+          } else if (request.type === 'stop') {
+            if (sess && sess.proc) {
+              try {
+                sess.proc.kill('SIGKILL');
+              } catch { /* ignore */ }
+            }
+            self.activeStreams.delete(sessionId);
+          }
+          callback();
+        },
+      };
+      const controller = new hap.CameraController({
+        cameraStreamCount: 2,
+        delegate,
+        streamingOptions: {
+          supportedCryptoSuites: [hap.SRTPCryptoSuites.AES_CM_128_HMAC_SHA1_80],
+          video: {
+            resolutions: [[1280, 720, 15], [640, 360, 15], [320, 240, 15], [320, 180, 15]],
+            codec: {
+              profiles: [hap.H264Profile.BASELINE, hap.H264Profile.MAIN],
+              levels: [hap.H264Level.LEVEL3_1, hap.H264Level.LEVEL3_2],
+            },
+          },
+        },
+      });
+      acc.configureController(controller);
+    } catch { /* ignore mock environments without full CameraController */ }
   }
 
   _bindHapService(svc, dev) {
@@ -309,6 +433,30 @@ data: ${JSON.stringify(data)}
         });
       });
 
+      if (req.method === 'POST' && u.pathname === '/api/camera/frame') {
+        readBody().then((j) => {
+          const kind = j.kind === 'doorbell' ? 'doorbell' : 'camera';
+          const b64 = String(j.jpegBase64 || '').replace(/^data:image\/jpeg;base64,/, '');
+          if (b64.length > 64) {
+            const buf = Buffer.from(b64, 'base64');
+            this.latestCamFrames.set(kind, buf);
+            try {
+              fs.writeFileSync(path.join(this.frameTmpDir, `twin_ash_${kind}.jpg`), buf);
+            } catch { /* ignore tmp write errors */ }
+          }
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ ok: true }));
+        });
+        return;
+      }
+      if (req.method === 'GET' && u.pathname === '/api/camera/snapshot.jpg') {
+        const kind = u.searchParams.get('kind') === 'doorbell' ? 'doorbell' : 'camera';
+        this._getLiveOrSyntheticJpeg(kind, 640, 360, (_err, buf) => {
+          res.writeHead(200, { 'Content-Type': 'image/jpeg', 'Cache-Control': 'no-store' });
+          res.end(buf || FALLBACK_JPEG);
+        });
+        return;
+      }
       if (req.method === 'GET' && u.pathname === '/api/state') {
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ devices: Array.from(this.devices.values()) }));
