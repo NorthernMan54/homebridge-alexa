@@ -134,7 +134,11 @@ function alexaDiscovery(message, callback) {
     }
 
     if (response && response.event.payload.endpoints.length < 1) {
-      this.log.error("ERROR: HAP Discovery failed, please review config");
+      if (process.uptime() > 600) {
+        this.log.error("ERROR: HAP Discovery failed, please review config");
+      } else {
+        debug("alexaDiscovery - startup pass found no devices, refresh will retry");
+      }
     } else {
       if (process.uptime() > 600) { // Only use console during startup
         debug("alexaDiscovery - returned %s devices", response.event.payload.endpoints.length);
