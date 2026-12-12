@@ -2,6 +2,7 @@
 
 const { alexaLocal: AlexaLocal } = require('./lib/alexaLocal.js');
 const alexaActions = require('./lib/alexaActions.js');
+const { AlexaInboundManager } = require('./lib/alexaInbound.js');
 const { EventEmitter } = require('events');
 const os = require("os");
 const process = require("process");
@@ -14,6 +15,8 @@ module.exports = function (homebridge) {
   Characteristic = homebridge.hap.Characteristic;
 
   homebridge.registerPlatform("homebridge-alexa", "Alexa", AlexaHome);
+  const { Alexa3DShowcasePlatform, SHOWCASE_PLATFORM_NAME } = require('./showcase/alexa3dShowcase');
+  homebridge.registerPlatform(SHOWCASE_PLATFORM_NAME, Alexa3DShowcasePlatform);
 };
 
 class AlexaHome {
@@ -21,7 +24,9 @@ class AlexaHome {
     this.log = log;
     this.api = api;
     this.eventBus = new EventEmitter();
-    this.config = config;
+    this.config = config || {};
+    this.cachedAccessories = new Map();
+    this.exportedEndpointIds = new Set();
 
     const defaults = {
       pin: "031-45-154",
@@ -29,6 +34,14 @@ class AlexaHome {
       password: false,
       filter: null,
       instanceDenylist: null,
+      autoExcludeSandboxes: true,
+      inbound: false,
+      amazonDomain: "amazon.com",
+      acceptLanguage: "en-US",
+      authProxyPort: 7280,
+      inboundPollSec: 60,
+      inboundAuthFile: null,
+      autoPurgeTwinGhosts: false,
       beta: false,
       routines: false,
       combine: false,
@@ -53,8 +66,16 @@ class AlexaHome {
       debug: false,
     };
 
-    Object.assign(this, defaults, config);
+    Object.assign(this, defaults, this.config);
     this.keepalive = Math.max(this.keepalive, 1) * 60;
+
+    // Preserve static `accessories(callback)` behavior when `inbound` is false so existing unit tests
+    // and legacy setups behave identically; switch to dynamic platform mode when `inbound: true`.
+    if (!this.inbound) {
+      this.accessories = (callback) => {
+        callback([new AlexaService(this.name, this.log)]);
+      };
+    }
 
     if (!['mqtt', 'wss', 'mqtts'].includes(this.CloudTransport)) {
       this.log.error("Invalid CloudTransport setting, defaulting to mqtts.");
@@ -66,7 +87,6 @@ class AlexaHome {
       const namespaces = debugEnable.disable() || '';
       debugEnable.enable(`${namespaces},alexa*`);
     }
-
 
     if (!this.username || !this.password) {
       this.log.error("Missing username and password");
@@ -82,11 +102,39 @@ class AlexaHome {
 
     this.log.info(
       '%s v%s, node %s, homebridge v%s',
-      packageConfig.name, packageConfig.version, process.version, api.serverVersion
+      packageConfig.name, packageConfig.version, process.version, api ? api.serverVersion : 'unknown'
     );
   }
-  accessories(callback) {
-    callback([new AlexaService(this.name, this.log)]);
+
+  configureAccessory(accessory) {
+    this.cachedAccessories.set(accessory.UUID, accessory);
+  }
+
+  _ensureDynamicContactSensor() {
+    if (!this.inbound || !this.api || !this.api.hap || !this.api.platformAccessory) {
+      return null;
+    }
+    const hostname = os.hostname();
+    const uuid = this.api.hap.uuid.generate(`homebridge-alexa-contact:${hostname}:${this.name}`);
+    let acc = this.cachedAccessories.get(uuid);
+    let isNew = false;
+    if (!acc) {
+      const PlatformAccessory = this.api.platformAccessory;
+      acc = new PlatformAccessory(this.name, uuid);
+      isNew = true;
+    }
+    const info = acc.getService(Service.AccessoryInformation) || acc.addService(Service.AccessoryInformation);
+    info
+      .setCharacteristic(Characteristic.Manufacturer, "homebridge-alexa")
+      .setCharacteristic(Characteristic.SerialNumber, hostname)
+      .setCharacteristic(Characteristic.FirmwareRevision, packageConfig.version);
+
+    const contactService = acc.getService(Service.ContactSensor) || acc.addService(Service.ContactSensor, this.name);
+    if (isNew) {
+      this.cachedAccessories.set(uuid, acc);
+      this.api.registerPlatformAccessories("homebridge-alexa", "Alexa", [acc]);
+    }
+    return contactService;
   }
 
   didFinishLaunching() {
@@ -95,10 +143,13 @@ class AlexaHome {
       ? `wss://${host}/ws`
       : `${this.CloudTransport}://${host}:${this.CloudTransport === 'mqtts' ? '8883' : '1883'}/`;
 
+    const dynamicContactService = this._ensureDynamicContactSensor();
+
     const options = {
       api: this.api,
       log: this.log,
       debug: this.debug,
+      platform: this,
       mqttURL,
       transport: this.CloudTransport,
       mqttOptions: {
@@ -116,7 +167,8 @@ class AlexaHome {
       speakers: this.speakers,
       filter: this.filter,
       instanceDenylist: this.instanceDenylist,
-      alexaService: null,
+      autoExcludeSandboxes: this.autoExcludeSandboxes,
+      alexaService: dynamicContactService,
       Characteristic,
       inputs: this.inputs,
       channel: this.channel,
@@ -160,6 +212,39 @@ class AlexaHome {
     this.eventBus.on('Alexa.InputController', alexaActions.alexaInputController.bind(this));
     this.eventBus.on('Alexa.ModeController', alexaActions.alexaModeController.bind(this));
     this.eventBus.on('Alexa.RangeController', alexaActions.alexaRangeController.bind(this));
+
+    // Optional Duplex Inbound Sync (Alexa -> HomeKit) + homebridge.ca Cloud Auth Relay listener
+    this.inboundManager = new AlexaInboundManager(this, this.api, this.log, this.config);
+
+    // Allows homebridge.ca cloud service to push/rotate Amazon session bundles over existing MQTT channel!
+    this.eventBus.on('Alexa.DuplexAuth', (msg, callback) => {
+      const bundle = msg?.directive?.payload?.authBundle || msg?.directive?.payload;
+      const ok = this.inboundManager.applyCloudAuthBundle(bundle);
+      if (typeof callback === 'function') {
+        callback(null, {
+          event: {
+            header: {
+              namespace: 'Alexa.DuplexAuth',
+              name: ok ? 'AuthApplied.Response' : 'ErrorResponse',
+              payloadVersion: '3',
+              messageId: msg?.directive?.header?.messageId || ''
+            },
+            payload: { applied: ok }
+          }
+        });
+      }
+    });
+
+    if (this.inbound) {
+      setTimeout(() => {
+        try {
+          alexaActions.alexaDiscovery.call(options, null, () => {});
+        } catch {
+          // Ignore discovery pre-warm error
+        }
+        setTimeout(() => this.inboundManager.start(), 2500);
+      }, 7000);
+    }
   }
 }
 
@@ -168,6 +253,7 @@ class AlexaService {
     this.name = name;
     this.log = log;
   }
+
   getServices() {
     const informationService = new Service.AccessoryInformation();
     const hostname = os.hostname();
@@ -182,5 +268,3 @@ class AlexaService {
     return [informationService, contactSensorService];
   }
 }
-
-

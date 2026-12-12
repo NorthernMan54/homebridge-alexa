@@ -145,7 +145,7 @@ function handleError(err, options) {
     case 5: {
       const errorMessage = process.uptime() < 20
         ? "Login failed. Validate credentials in config.json."
-        : "Login failed. Validate configuration in config.json.";
+        : "Login failed. Validate credentials in config.json.";
       options.log.error(`ERROR: (homebridge-alexa) ${errorMessage}`);
       connection.client.end({ force: true });
       break;

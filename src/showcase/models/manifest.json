@@ -1,0 +1,15 @@
+{
+  "models": {
+    "courier_walking": "/models/courier-walking.glb",
+    "ev_car": "/models/ev-car.glb",
+    "ev_charger": "/models/ev-charger.glb",
+    "stone_fountain": "/models/stone-fountain.glb",
+    "sofa": "/models/sofa.glb",
+    "bed": "/models/bed.glb",
+    "office_desk": "/models/office-desk.glb",
+    "air_purifier": "/models/air-purifier.glb",
+    "ptz_camera": "/models/ptz-camera.glb",
+    "indoor_plant": "/models/indoor-plant.glb",
+    "pine_tree": "/models/pine-tree.glb"
+  }
+}

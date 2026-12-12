@@ -13,6 +13,8 @@ function Characteristic(devices, context) {
   // debug("Characteristic", devices, context);
   this.aid = context.aid;
   this.iid = devices.iid;
+  this.minValue = (typeof devices.minValue === 'number') ? devices.minValue : undefined;
+  this.maxValue = (typeof devices.maxValue === 'number') ? devices.maxValue : undefined;
   context.liid = devices.iid;
   this.type = devices.type.substring(0, 8);
   this.perms = devices.perms;
