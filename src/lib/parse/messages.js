@@ -247,6 +247,18 @@ function stateToProperties(statusObject, hbResponse) {
     }
   });
 
+    // Enforce Alexa Smart Home v3 RGB vs CCT StateReport mutual exclusivity when light is ON with valid HSB object
+  if (Array.isArray(properties) && properties.length > 1) {
+    var pProp = properties.find(function (p) { return p && p.namespace === 'Alexa.PowerController' && p.name === 'powerState'; });
+    var cProp = properties.find(function (p) { return p && p.namespace === 'Alexa.ColorController' && p.name === 'color'; });
+    var tProp = properties.find(function (p) { return p && p.namespace === 'Alexa.ColorTemperatureController' && p.name === 'colorTemperatureInKelvin'; });
+    if ((!pProp || pProp.value === 'ON') && cProp && tProp && cProp.value && typeof cProp.value === 'object') {
+      var sat = typeof cProp.value.saturation === 'number' ? cProp.value.saturation : 0;
+      properties = sat > 0.02
+        ? properties.filter(function (p) { return p !== tProp; })
+        : properties.filter(function (p) { return p !== cProp; });
+    }
+  }
   return properties;
 }
 

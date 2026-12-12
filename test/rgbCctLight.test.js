@@ -143,32 +143,42 @@ describe('RGB+CCT Dual-Mode Lightbulb Support (Warm White Clamping & White Zero-
     });
   });
 
-  test('alexaActions enforces RGB vs CCT StateReport mutual exclusivity in source & runtime logic', () => {
-    expect(fs.readFileSync(require.resolve('../src/lib/alexaActions'), 'utf8'))
-      .toContain('RGB vs CCT StateReport mutual exclusivity');
-    const filterProps = (props) => {
-      const cProp = props.find((p) => p.namespace === 'Alexa.ColorController' && p.name === 'color');
-      const tProp = props.find((p) => p.namespace === 'Alexa.ColorTemperatureController' && p.name === 'colorTemperatureInKelvin');
-      if (cProp && tProp) {
-        const sat = cProp.value && typeof cProp.value.saturation === 'number' ? cProp.value.saturation : 0;
-        return sat > 0.02 ? props.filter((p) => p !== tProp) : props.filter((p) => p !== cProp);
-      }
-      return props;
+  test('messages.stateToProperties enforces RGB vs CCT StateReport mutual exclusivity', () => {
+    const messages = require('../src/lib/parse/messages');
+    const statusObj = {
+      deviceID: 'CC:22:3D:E7:CD:31',
+      elements: [
+        { interface: 'Alexa.PowerController', aid: 113, iid: 10 },
+        { interface: 'Alexa.ColorTemperatureController', aid: 113, iid: 15 },
+        {
+          interface: 'Alexa.ColorController',
+          hue: { aid: 113, iid: 12 },
+          saturation: { aid: 113, iid: 13 },
+          brightness: { aid: 113, iid: 11 }
+        }
+      ]
     };
-    const rgbMode = filterProps([
-      { namespace: 'Alexa.PowerController', name: 'powerState', value: 'ON' },
-      { namespace: 'Alexa.ColorController', name: 'color', value: { hue: 240, saturation: 1, brightness: 1 } },
-      { namespace: 'Alexa.ColorTemperatureController', name: 'colorTemperatureInKelvin', value: 2703 }
-    ]);
-    expect(rgbMode.some((p) => p.namespace === 'Alexa.ColorTemperatureController')).toBe(false);
-    expect(rgbMode.some((p) => p.namespace === 'Alexa.ColorController')).toBe(true);
 
-    const cctMode = filterProps([
-      { namespace: 'Alexa.PowerController', name: 'powerState', value: 'ON' },
-      { namespace: 'Alexa.ColorController', name: 'color', value: { hue: 350, saturation: 0, brightness: 1 } },
-      { namespace: 'Alexa.ColorTemperatureController', name: 'colorTemperatureInKelvin', value: 2703 }
+    // Case 1: Active RGB color (saturation = 100% -> 1.0) => omits ColorTemperatureController
+    const rgbProps = messages.stateToProperties(statusObj, [
+      { aid: 113, iid: 10, value: 1, status: 0 },
+      { aid: 113, iid: 11, value: 100, status: 0 },
+      { aid: 113, iid: 12, value: 240, status: 0 },
+      { aid: 113, iid: 13, value: 100, status: 0 },
+      { aid: 113, iid: 15, value: 370, status: 0 }
     ]);
-    expect(cctMode.some((p) => p.namespace === 'Alexa.ColorController')).toBe(false);
-    expect(cctMode.some((p) => p.namespace === 'Alexa.ColorTemperatureController')).toBe(true);
+    expect(rgbProps.some((p) => p.namespace === 'Alexa.ColorController')).toBe(true);
+    expect(rgbProps.some((p) => p.namespace === 'Alexa.ColorTemperatureController')).toBe(false);
+
+    // Case 2: Active CCT white mode (saturation = 0) => omits ColorController
+    const cctProps = messages.stateToProperties(statusObj, [
+      { aid: 113, iid: 10, value: 1, status: 0 },
+      { aid: 113, iid: 11, value: 100, status: 0 },
+      { aid: 113, iid: 12, value: 350, status: 0 },
+      { aid: 113, iid: 13, value: 0, status: 0 },
+      { aid: 113, iid: 15, value: 370, status: 0 }
+    ]);
+    expect(cctProps.some((p) => p.namespace === 'Alexa.ColorTemperatureController')).toBe(true);
+    expect(cctProps.some((p) => p.namespace === 'Alexa.ColorController')).toBe(false);
   });
 });
