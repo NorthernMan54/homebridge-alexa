@@ -54,7 +54,9 @@ function hapDiscovery(options) {
 // Used for testing
 
 function destroy() {
-  homebridge.destroy();
+  if (homebridge && typeof homebridge.destroy === 'function') {
+    homebridge.destroy();
+  }
 }
 
 function setHomebridge(hb) {
@@ -258,40 +260,105 @@ function verifyDeviceInList(deviceList, deviceName) {
   return false;
 }
 
+function _lookupMiredBounds(haAction) {
+  var minMired = (haAction && typeof haAction.minValue === "number") ? haAction.minValue : null;
+  var maxMired = (haAction && typeof haAction.maxValue === "number") ? haAction.maxValue : null;
+  var resolvedIid = (haAction && haAction.iid) ? haAction.iid : null;
+
+  if (hbDevices && Array.isArray(hbDevices.homebridges)) {
+    try {
+      for (var h = 0; h < hbDevices.homebridges.length; h++) {
+        var hb = hbDevices.homebridges[h];
+        if (!hb || hb.deviceID !== haAction.deviceID || !Array.isArray(hb.accessories)) continue;
+        for (var a = 0; a < hb.accessories.length; a++) {
+          var acc = hb.accessories[a];
+          if (!acc || acc.aid !== haAction.aid || !acc.services) continue;
+          var svcs = Array.isArray(acc.services) ? acc.services : Object.values(acc.services);
+          for (var s = 0; s < svcs.length; s++) {
+            var svc = svcs[s];
+            if (!svc || !svc.characteristics) continue;
+            var chars = Object.values(svc.characteristics);
+            var exactMatch = null;
+            var descMatch = null;
+            for (var c = 0; c < chars.length; c++) {
+              var ch = chars[c];
+              if (!ch) continue;
+              if (ch.iid === haAction.iid && (ch.description === "Color Temperature" || ch.type === "000000CE")) {
+                exactMatch = ch;
+              } else if (ch.description === "Color Temperature" || ch.type === "000000CE") {
+                descMatch = ch;
+              }
+            }
+            var targetCh = exactMatch || descMatch;
+            if (targetCh) {
+              resolvedIid = targetCh.iid;
+              if (minMired === null && typeof targetCh.minValue === "number") minMired = targetCh.minValue;
+              if (maxMired === null && typeof targetCh.maxValue === "number") maxMired = targetCh.maxValue;
+            }
+          }
+        }
+      }
+    } catch (_) {}
+  }
+
+  return {
+    iid: resolvedIid,
+    min: (minMired !== null) ? minMired : 140,
+    max: (maxMired !== null) ? maxMired : 500,
+    hasExplicitBounds: (minMired !== null || maxMired !== null)
+  };
+}
+
+function _hasHapOutOfRangeError(err, status) {
+  var raw = "";
+  try { raw = JSON.stringify(status || "") + " " + String(err || ""); } catch (_) {}
+  return raw.indexOf("-70409") !== -1 || raw.indexOf("-70404") !== -1 || raw.indexOf("-70410") !== -1;
+}
+
 function alexaColorTemperatureController(message, callback) {
   var action = message.directive.header.name;
   var colorTemperature;
+  var turnOn = null;
 
   try {
     var haAction = JSON.parse(message.directive.endpoint.cookie[action]);
+    if (message.directive.endpoint.cookie && message.directive.endpoint.cookie["TurnOn"]) {
+      turnOn = JSON.parse(message.directive.endpoint.cookie["TurnOn"]);
+    }
   } catch (e) {
     this.log("alexaColorTemperatureController missing action", action, e.message, message.directive.endpoint.cookie);
     var response = alexaMessages.alexaResponse(message, "", e);
-    response.event.payload.type = "INVALID_VALUE"; // The directive contains a value that is not valid for the target endpoint. For example, an invalid heating mode, channel, or program value.
+    response.event.payload.type = "INVALID_VALUE";
     callback(e, response);
     return;
   }
+
+  var bounds = _lookupMiredBounds(haAction);
+  var minMired = bounds.min;
+  var maxMired = bounds.max;
+  if (bounds.iid) haAction.iid = bounds.iid;
+
   switch (action.toLowerCase()) {
     case "decreasecolortemperature":
     case "increasecolortemperature":
-      // This characteristic describes color temperature which is represented in the reciprocal megakelvin (MK-1) or mirek scale. MK = 1,000,000 / K where MK is the desired mirek value and K is temperature in Kelvins.
-
       homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
         this.log("ColorTemperatureController-get", action, haAction.deviceID, status, err);
 
-        var colorTemperatureDelta = 40;
-        if (action.toLowerCase() === "decreasecolortemperature") {
-          colorTemperatureDelta = -40;
+        var colorTemperatureDelta = (action.toLowerCase() === "increasecolortemperature") ? -40 : 40;
+        var currentMired = (status && status.characteristics && status.characteristics[0] && typeof status.characteristics[0].value === "number")
+          ? status.characteristics[0].value
+          : 250;
+        colorTemperature = currentMired + colorTemperatureDelta;
+        if (colorTemperature > maxMired) colorTemperature = maxMired;
+        if (colorTemperature < minMired) colorTemperature = minMired;
+
+        var chars = [];
+        if (turnOn && turnOn.aid && turnOn.iid) {
+          chars.push({ "aid": turnOn.aid, "iid": turnOn.iid, "value": 1 });
         }
-        colorTemperature = status.characteristics[0].value + colorTemperatureDelta > 500 ? 500 : status.characteristics[0].value + colorTemperatureDelta;
-        colorTemperature = colorTemperature < 140 ? 140 : colorTemperature;
-        var body = {
-          "characteristics": [{
-            "aid": haAction.aid,
-            "iid": haAction.iid,
-            "value": colorTemperature
-          }]
-        };
+        chars.push({ "aid": haAction.aid, "iid": haAction.iid, "value": colorTemperature });
+
+        var body = { "characteristics": chars };
         homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
           this.log("ColorTemperatureController-change", action, haAction.deviceID, status, body, err);
           var response = alexaMessages.alexaResponse(message, status, err, _round(1000000 / colorTemperature));
@@ -299,17 +366,24 @@ function alexaColorTemperatureController(message, callback) {
         }.bind(this));
       }.bind(this));
       break;
+
     case "setcolortemperature":
-      // No need to do anything
-      colorTemperature = _round(1000000 / message.directive.payload.colorTemperatureInKelvin);
-      var body = {
-        "characteristics": [{
-          "aid": haAction.aid,
-          "iid": haAction.iid,
-          "value": colorTemperature
-        }]
+      var targetKelvin = Number(message.directive.payload.colorTemperatureInKelvin) || 4000;
+      colorTemperature = _round(1000000 / targetKelvin);
+      if (colorTemperature > maxMired) colorTemperature = maxMired;
+      if (colorTemperature < minMired) colorTemperature = minMired;
+
+      var buildSetBody = function (miredVal) {
+        var setChars = [];
+        if (turnOn && turnOn.aid && turnOn.iid) {
+          setChars.push({ "aid": turnOn.aid, "iid": turnOn.iid, "value": 1 });
+        }
+        // Write ColorTemperature only (do NOT also write Saturation=0, which triggers a competing HSB onSet race!)
+        setChars.push({ "aid": haAction.aid, "iid": haAction.iid, "value": miredVal });
+        return { "characteristics": setChars };
       };
-      homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
+
+      var finishCtResponse = function (err, status) {
         if (err) {
           this.log.error(message.directive.header.namespace, action, haAction.deviceID, message.directive.endpoint.endpointId, (status ? status : ""), (err ? "ERROR: " + err : ""));
         } else if (status) {
@@ -319,6 +393,16 @@ function alexaColorTemperatureController(message, callback) {
         }
         var response = alexaMessages.alexaResponse(message, status, err, message.directive.payload.colorTemperatureInKelvin);
         callback(err, response);
+      }.bind(this);
+
+      homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(buildSetBody(colorTemperature)), function (err, status) {
+        // Fallback auto-clamp to standard 2700K..6500K (153..370 mireds) if a pre-cached cloud cookie hit HAP -70409 out-of-range
+        if ((err || status) && !bounds.hasExplicitBounds && (colorTemperature > 370 || colorTemperature < 153) && _hasHapOutOfRangeError(err, status)) {
+          var safeMired = Math.max(153, Math.min(370, colorTemperature));
+          homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(buildSetBody(safeMired)), finishCtResponse);
+          return;
+        }
+        finishCtResponse(err, status);
       }.bind(this));
       break;
   }
@@ -703,26 +787,62 @@ function alexaColorController(message, callback) {
   } catch (e) {
     this.log("alexaColorController missing action", action, e.message, message.directive.endpoint.cookie);
     var response = alexaMessages.alexaResponse(message, "", e);
-    response.event.payload.type = "INVALID_VALUE"; // The directive contains a value that is not valid for the target endpoint. For example, an invalid heating mode, channel, or program value.
+    response.event.payload.type = "INVALID_VALUE";
     callback(e, response);
     return;
   }
   debug("action", haAction, message.directive.payload);
-  var body = {
-    "characteristics": [{
-      "aid": haAction.on.aid,
-      "iid": haAction.on.iid,
-      "value": 1
-    }, {
-      "aid": haAction.hue.aid,
-      "iid": haAction.hue.iid,
-      "value": message.directive.payload.color.hue
-    }, {
+
+  var satPct = Number(message.directive.payload.color.saturation) * 100;
+  var hueDeg = Number(message.directive.payload.color.hue) || 0;
+  var characteristics = [{
+    "aid": haAction.on.aid,
+    "iid": haAction.on.iid,
+    "value": 1
+  }];
+
+  // When Alexa sends SetColor with saturation ~ 0 ("Alexa, set <light> to White"):
+  // 1. Do NOT write Hue=0 (writing Hue forces RGB controllers back into red/color mode 50ms after white!).
+  // 2. If the endpoint also supports ColorTemperature (RGB+CCT bulb), engage true hardware CCT white (4000K / 250 mireds, clamped).
+  var ctAction = null;
+  if (satPct <= 5 && message.directive.endpoint.cookie && message.directive.endpoint.cookie["SetColorTemperature"]) {
+    try {
+      ctAction = JSON.parse(message.directive.endpoint.cookie["SetColorTemperature"]);
+    } catch (_) {}
+  }
+
+  if (satPct <= 5 && ctAction && ctAction.aid && ctAction.iid) {
+    var ctBounds = _lookupMiredBounds(ctAction);
+    var minM = ctBounds.min;
+    var maxM = ctBounds.max;
+    if (ctBounds.iid) ctAction.iid = ctBounds.iid;
+    var neutralWhiteMired = Math.max(minM, Math.min(maxM, 250));
+    characteristics.push({
+      "aid": ctAction.aid,
+      "iid": ctAction.iid,
+      "value": neutralWhiteMired
+    });
+  } else if (satPct <= 5) {
+    // RGBW / RGB bulb without ColorTemperature: write Saturation=0 only (omit Hue=0 to prevent RGB mode bounce)
+    characteristics.push({
       "aid": haAction.saturation.aid,
       "iid": haAction.saturation.iid,
-      "value": message.directive.payload.color.saturation * 100
-    }]
-  };
+      "value": 0
+    });
+  } else {
+    characteristics.push({
+      "aid": haAction.hue.aid,
+      "iid": haAction.hue.iid,
+      "value": hueDeg
+    });
+    characteristics.push({
+      "aid": haAction.saturation.aid,
+      "iid": haAction.saturation.iid,
+      "value": satPct
+    });
+  }
+
+  var body = { "characteristics": characteristics };
   debug("color HB command", body);
   homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
     if (err) {

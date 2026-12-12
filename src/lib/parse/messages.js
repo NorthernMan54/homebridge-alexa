@@ -119,7 +119,7 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.ColorTemperatureController",
             "name": "colorTemperatureInKelvin",
-            "value": round(1000000 / _getValue(element, hbResponse, i).value),
+            "value": (_getValue(element, hbResponse, i).value > 0 ? round(1000000 / _getValue(element, hbResponse, i).value) : 4000),
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
