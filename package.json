@@ -50,7 +50,7 @@
     "semver": "^7.6.3"
   },
   "dependencies": {
-    "@homebridge/camera-utils": "^4.0.0-beta.4",
+    "@homebridge/camera-utils": "^4.0.0-beta.6",
     "axios": "^1.7.9",
     "bottleneck": "2.19.5",
     "debug": "4.4.3",
@@ -58,7 +58,7 @@
     "hap-node-client": "^0.2.9",
     "is-my-json-valid": "2.20.6",
     "mqtt": "5.15.0",
-    "werift": "0.29.2"
+    "werift": "0.29.4"
   },
   "author": "NorthernMan54",
   "license": "Apache-2.0",
