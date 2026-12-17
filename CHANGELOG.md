@@ -18,6 +18,8 @@ All notable changes to this project will be documented in this file. This projec
 - Garage doors now report the right state when Alexa asks. Before, a closed door was reported as open, and an open door as closed. Ask Alexa to discover devices after upgrading to pick this up.
 - "Make the light cooler" and "make the light warmer" are no longer swapped.
 - A television input without an identifier no longer stops all devices from being discovered. That input is left out.
+- Heater-coolers, such as air conditioners, now use the right modes. Before, auto was shown as off, "off" set auto, "auto" failed, and a unit that was off was shown as heating or cooling. Setting heat, cool or auto now also turns the unit on.
+- Thermostats and heater-coolers now only offer Alexa the modes they support, for example no "cool" on a heat-only thermostat. Ask Alexa to discover devices after upgrading to pick up both changes.
 - Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
 
 #### Changes

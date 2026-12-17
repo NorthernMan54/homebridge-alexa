@@ -48,6 +48,14 @@ function Characteristic(devices, context) {
   };
 }
 
+// HomeKit devices list the values they support in up to three ways, all optional
+function _isValidValue(value, devices) {
+  const range = devices["valid-values-range"];
+  return (!devices["valid-values"] || devices["valid-values"].includes(value))
+    && (!range || (value >= range[0] && value <= range[1]))
+    && value >= (devices.minValue ?? value) && value <= (devices.maxValue ?? value);
+}
+
 function _getActions(description, context, devices) {
   var cookie = {};
   var reportState = [];
@@ -290,9 +298,6 @@ function _getActions(description, context, devices) {
         cookie["TurnOn"] = messages.cookieV(context.options.thermostatTurnOn, context);  // Defaults to That command does not work
       }
       cookie["TurnOff"] = messages.cookieV(0, context);	// OFF
-    // falls through
-    case "Target Heater-Cooler State":
-    case "Target Heater Cooler State":
       reportState.push(messages.reportState("Alexa.ThermostatControllerthermostatMode", context));
       // reportState.push(messages.reportState("Alexa.ThermostatController", context));
       // Characteristic.TargetHeatingCoolingState.OFF = 0;
@@ -300,10 +305,26 @@ function _getActions(description, context, devices) {
       // Characteristic.TargetHeatingCoolingState.COOL = 2;
       // Characteristic.TargetHeatingCoolingState.AUTO = 3;
       cookie["thermostatMode"] = messages.cookie(context);
-      cookie["thermostatModeOFF"] = messages.cookieV(0, context);
-      cookie["thermostatModeHEAT"] = messages.cookieV(1, context);
-      cookie["thermostatModeCOOL"] = messages.cookieV(2, context);
-      cookie["thermostatModeAUTO"] = messages.cookieV(3, context);
+      Object.entries({ OFF: 0, HEAT: 1, COOL: 2, AUTO: 3 }).forEach(([mode, value]) => {
+        if (_isValidValue(value, devices)) {
+          cookie["thermostatMode" + mode] = messages.cookieV(value, context);
+        }
+      });
+      break;
+    case "Target Heater-Cooler State":
+    case "Target Heater Cooler State":
+      // Characteristic.TargetHeaterCoolerState.AUTO = 0;
+      // Characteristic.TargetHeaterCoolerState.HEAT = 1;
+      // Characteristic.TargetHeaterCoolerState.COOL = 2;
+      // There is no OFF, that is Active = 0.  And setting a mode also needs Active = 1
+      reportState.push(Object.assign(messages.reportState("Alexa.ThermostatControllerthermostatMode", context), { "activeIid": context.activeIid }));
+      cookie["thermostatMode"] = messages.cookie(context);
+      cookie["thermostatModeOFF"] = messages.cookieV(0, Object.assign({}, context, { liid: context.activeIid }));
+      Object.entries({ HEAT: 1, COOL: 2, AUTO: 0 }).forEach(([mode, value]) => {
+        if (_isValidValue(value, devices)) {
+          cookie["thermostatMode" + mode] = JSON.stringify(Object.assign(JSON.parse(messages.cookieV(value, context)), { "activeIid": context.activeIid }));
+        }
+      });
       break;
     case "Current Heating Cooling State":
       // Alexa doesn't report Furnace state.  Issue # 312

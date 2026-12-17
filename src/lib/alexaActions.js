@@ -705,6 +705,13 @@ async function alexaThermostatController(message, callback) {
           "value": haAction.value
         }]
       };
+      if (haAction.activeIid !== undefined) { // A Heater Cooler also needs to be turned on
+        body.characteristics.unshift({
+          "aid": haAction.aid,
+          "iid": haAction.activeIid,
+          "value": 1
+        });
+      }
       homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
         this.log("SetThermostatMode", mode, haAction.deviceID, status, err);
         var response = alexaMessages.alexaResponse(message, status, err);
@@ -1179,7 +1186,8 @@ function alexaMessage(message, callback) {
               interface: element.interface,
               aid: element.aid,
               iid: element.iid,
-              closedValue: element.closedValue
+              closedValue: element.closedValue,
+              activeIid: element.activeIid
             });
         }
       });

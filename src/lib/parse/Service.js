@@ -36,6 +36,9 @@ function Service(devices, context) {
   this.info = context.info;
   this.characteristics = [];
   this.linked = devices.linked;
+  if (this.type === "000000BC") { // A Heater Cooler is turned off with Active, not with its mode
+    this.activeIid = devices.characteristics.find(element => element.type.substring(0, 8) === "000000B0")?.iid;
+  }
   this.name = context.name;
   var endpointReg = /[^\w|_|-|=|#|;|:|?|@|&]/g; // Invalid characters in endpointid
   this.endpointID = Buffer.from(this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + context.info.Name + "-" + this.serviceType).toString('base64').replace(endpointReg, '#');
