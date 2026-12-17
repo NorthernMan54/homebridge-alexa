@@ -103,7 +103,11 @@ function _getActions(description, context, devices) {
       break;
     case "Current Door State": // Current Door state
     case "Current Position": // Current Door state
-      reportState.push(messages.reportState("Alexa.ContactSensor", context));
+      if (description === "Current Door State") {
+        reportState.push(messages.doorReportState("Alexa.ContactSensor", context));
+      } else {
+        reportState.push(messages.reportState("Alexa.ContactSensor", context));
+      }
       // The value property of CurrentDoorState must be one of the following:
       // Characteristic.CurrentDoorState.OPEN = 0;
       // Characteristic.CurrentDoorState.CLOSED = 1;
@@ -137,7 +141,7 @@ function _getActions(description, context, devices) {
         // cookie["SetRangeValue"] = messages.cookie(context);
         // cookie["AdjustRangeValue"] = messages.cookie(context);
       } else {
-        reportState.push(messages.reportState("Alexa.PowerController", context));
+        reportState.push(messages.doorReportState("Alexa.PowerController", context));
         cookie["TurnOn"] = messages.cookieV(0, context); // Open
         cookie["TurnOff"] = messages.cookieV(1, context); // Closed
       }

@@ -5,6 +5,7 @@ module.exports = {
   normalizeName: normalizeName,
   lookupDisplayCategory: lookupDisplayCategory, // Dup
   reportState: reportState,
+  doorReportState: doorReportState,
   cookie: cookie,
   cookieV: cookieV,
   isAppleTV: isAppleTV,
@@ -94,7 +95,7 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.PowerController",
             "name": "powerState",
-            "value": _getValue(element, hbResponse, i).value ? "ON" : "OFF",
+            "value": _isOn(element, _getValue(element, hbResponse, i).value) ? "ON" : "OFF",
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -161,7 +162,7 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.ContactSensor",
             "name": "detectionState",
-            "value": _getValue(element, hbResponse, i).value ? "DETECTED" : "NOT_DETECTED",
+            "value": _isOn(element, _getValue(element, hbResponse, i).value) ? "DETECTED" : "NOT_DETECTED",
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -267,6 +268,14 @@ function stateToProperties(statusObject, hbResponse) {
   });
 
   return properties;
+}
+
+// For a door, on ( or detected ) means anything other than closed
+function _isOn(element, value) {
+  if (element.closedValue !== undefined && value !== undefined && value !== null) {
+    return value !== element.closedValue;
+  }
+  return Boolean(value);
 }
 
 function mergeCookies(into, from) {
@@ -1054,6 +1063,11 @@ function reportState(_interface, context) {
     "aid": context.aid,
     "iid": context.liid
   };
+}
+
+// HomeKit door states are 0 for open and 1 for closed, the reverse of a switch or contact sensor
+function doorReportState(_interface, context) {
+  return Object.assign(reportState(_interface, context), { "closedValue": 1 });
 }
 
 function cookie(context) {

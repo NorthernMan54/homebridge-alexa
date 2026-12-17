@@ -291,9 +291,10 @@ function alexaColorTemperatureController(message, callback) {
           return;
         }
 
-        var colorTemperatureDelta = 40;
+        // Alexa's increase means cooler, which is a lower mired value
+        var colorTemperatureDelta = -40;
         if (action.toLowerCase() === "decreasecolortemperature") {
-          colorTemperatureDelta = -40;
+          colorTemperatureDelta = 40;
         }
         colorTemperature = currentValue + colorTemperatureDelta > 500 ? 500 : currentValue + colorTemperatureDelta;
         colorTemperature = colorTemperature < 140 ? 140 : colorTemperature;
@@ -1177,7 +1178,8 @@ function alexaMessage(message, callback) {
             statusArray[element.deviceID].elements.push({
               interface: element.interface,
               aid: element.aid,
-              iid: element.iid
+              iid: element.iid,
+              closedValue: element.closedValue
             });
         }
       });

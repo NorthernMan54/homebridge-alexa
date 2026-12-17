@@ -1920,7 +1920,7 @@
           "cookie": {
             "TurnOn": "{\"deviceID\":\"1C:22:3D:E3:CF:34\",\"aid\":7,\"iid\":11,\"value\":0}",
             "TurnOff": "{\"deviceID\":\"1C:22:3D:E3:CF:34\",\"aid\":7,\"iid\":11,\"value\":1}",
-            "ReportState": "[{\"interface\":\"Alexa.ContactSensor\",\"deviceID\":\"1C:22:3D:E3:CF:34\",\"aid\":7,\"iid\":10},{\"interface\":\"Alexa.PowerController\",\"deviceID\":\"1C:22:3D:E3:CF:34\",\"aid\":7,\"iid\":11}]"
+            "ReportState": "[{\"interface\":\"Alexa.ContactSensor\",\"deviceID\":\"1C:22:3D:E3:CF:34\",\"aid\":7,\"iid\":10,\"closedValue\":1},{\"interface\":\"Alexa.PowerController\",\"deviceID\":\"1C:22:3D:E3:CF:34\",\"aid\":7,\"iid\":11,\"closedValue\":1}]"
           },
           "capabilities": [
             {
