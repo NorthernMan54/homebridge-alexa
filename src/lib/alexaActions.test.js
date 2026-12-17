@@ -548,6 +548,138 @@ describe('Adjust directives read the current value first', () => {
   });
 });
 
+describe('Devices from discovery to state', () => {
+  const { Homebridges } = require('./parse/Homebridges.js');
+  const log = Object.assign(jest.fn(), { error: jest.fn(), warn: jest.fn() });
+  let nextIid;
+
+  beforeEach(() => {
+    nextIid = 1;
+  });
+
+  afterAll(() => {
+    setHomebridge({ HAPstatusByDeviceID, HAPcontrolByDeviceID, destroy: jest.fn() });
+  });
+
+  const uuid = type => type.padStart(8, '0') + '-0000-1000-8000-0026BB765291';
+  const characteristic = (type, description, value) => ({ type: uuid(type), iid: nextIid++, description, value, perms: ['pr', 'pw', 'ev'] });
+  const service = (type, ...characteristics) => ({ type: uuid(type), iid: nextIid++, characteristics });
+  const name = value => characteristic('23', 'Name', value);
+  const accessory = (aid, title, ...services) => ({
+    aid,
+    services: [service('3E', name(title), characteristic('20', 'Manufacturer', 'Test')), ...services]
+  });
+
+  function discover(accessories, options = {}) {
+    const context = { log, ...options };
+    return new Homebridges([{
+      deviceID: 'AA:BB',
+      instance: { txt: { md: 'Homebridge', id: 'AA:BB' } },
+      accessories: { accessories }
+    }], context).toAlexa(context, null).event.payload.endpoints;
+  }
+
+  // Answers status requests with the accessories' own characteristic values
+  async function reportState(endpoint, accessories) {
+    const values = {};
+    accessories.forEach(({ aid, services }) => services.forEach(({ characteristics }) => characteristics.forEach(({ iid, value }) => {
+      values[aid + '.' + iid] = { aid, iid, value };
+    })));
+    setHomebridge({
+      HAPstatusByDeviceID: (deviceID, body, callback) => callback(null, {
+        characteristics: body.replace('?id=', '').split(',').map(id => values[id])
+      }),
+      destroy: jest.fn()
+    });
+    const response = await new Promise(resolve => alexaMessage.call({ log }, {
+      directive: {
+        header: { name: 'ReportState', namespace: 'Alexa', messageId: 'message', correlationToken: 'token' },
+        endpoint: { endpointId: endpoint.endpointId, cookie: endpoint.cookie },
+        payload: {}
+      }
+    }, (err, result) => resolve(result)));
+    return Object.fromEntries(response.context.properties.map(property => [property.namespace, property.value]));
+  }
+
+  describe('Garage door', () => {
+    const garage = (current, target) => [accessory(2, 'Garage', service('41',
+      name('Garage'), characteristic('0E', 'Current Door State', current), characteristic('32', 'Target Door State', target)))];
+
+    // CurrentDoorState: 0 open, 1 closed, 2 opening, 3 closing, 4 stopped. TargetDoorState: 0 open, 1 closed
+    test.each([
+      ['open', 0, 0, 'DETECTED', 'ON', 'Position.Up'],
+      ['closed', 1, 1, 'NOT_DETECTED', 'OFF', 'Position.Down'],
+      ['opening', 2, 0, 'DETECTED', 'ON', 'Position.Up'],
+      ['closing', 3, 1, 'DETECTED', 'OFF', 'Position.Down'],
+      ['stopped', 4, 0, 'DETECTED', 'ON', 'Position.Up']
+    ])('%s', async (_state, current, target, contact, power, mode) => {
+      const accessories = garage(current, target);
+      const [plain] = discover(accessories);
+      expect(await reportState(plain, accessories)).toMatchObject({ 'Alexa.ContactSensor': contact, 'Alexa.PowerController': power });
+
+      const [withDoor] = discover(accessories, { door: true });
+      expect(await reportState(withDoor, accessories)).toMatchObject({ 'Alexa.ContactSensor': contact, 'Alexa.ModeController': mode });
+    });
+
+    test.each([[0, 'NOT_DETECTED'], [1, 'DETECTED']])('does not change a contact sensor reporting %s', async (value, expected) => {
+      const accessories = [accessory(3, 'Window', service('80', name('Window'), characteristic('6A', 'Contact Sensor State', value)))];
+      const [endpoint] = discover(accessories);
+      expect(await reportState(endpoint, accessories)).toMatchObject({ 'Alexa.ContactSensor': expected });
+    });
+
+    test.each([[0, 'OFF'], [1, 'ON']])('does not change a switch reporting %s', async (value, expected) => {
+      const accessories = [accessory(4, 'Plug', service('49', name('Plug'), characteristic('25', 'On', value)))];
+      const [endpoint] = discover(accessories);
+      expect(await reportState(endpoint, accessories)).toMatchObject({ 'Alexa.PowerController': expected });
+    });
+  });
+
+  describe('Television inputs', () => {
+    const input = (title, identifier) => service('D9', name(title), characteristic('E3', 'Configured Name', title),
+      ...(identifier === undefined ? [] : [characteristic('E6', 'Identifier', identifier)]));
+    const television = (...inputs) => accessory(2, 'TV', service('D8',
+      name('TV'), characteristic('B0', 'Active', 1), characteristic('E7', 'Active Identifier', 1)), ...inputs);
+    const lamp = () => accessory(3, 'Lamp', service('43', name('Lamp'), characteristic('25', 'On', 1)));
+    const inputNames = endpoint => endpoint.capabilities.find(item => item.interface === 'Alexa.InputController')?.inputs.map(item => item.name);
+
+    test('an input without an Identifier is left out, and everything else is discovered', () => {
+      const endpoints = discover([television(input('HDMI 1', 1), input('HDMI 2')), lamp()]);
+      expect(endpoints.map(endpoint => endpoint.friendlyName).sort()).toEqual(['Lamp', 'TV']);
+      expect(inputNames(endpoints.find(endpoint => endpoint.friendlyName === 'TV'))).toEqual(['HDMI 1']);
+    });
+
+    test('a television with no usable inputs is still discovered', () => {
+      const endpoints = discover([television(input('HDMI 1')), lamp()]);
+      expect(endpoints.map(endpoint => endpoint.friendlyName).sort()).toEqual(['Lamp', 'TV']);
+      expect(inputNames(endpoints.find(endpoint => endpoint.friendlyName === 'TV'))).toBeUndefined();
+    });
+  });
+
+  // Alexa: increase is cooler ( higher Kelvin ), so a lower mired value
+  test.each([
+    ['IncreaseColorTemperature', 210, 4762],
+    ['DecreaseColorTemperature', 290, 3448]
+  ])('%s from 250 mired', (directive, mired, kelvin) => {
+    const control = jest.fn((deviceID, body, callback) => callback(null, null));
+    setHomebridge({
+      HAPstatusByDeviceID: (deviceID, body, callback) => callback(null, { characteristics: [{ aid: 1, iid: 2, value: 250 }] }),
+      HAPcontrolByDeviceID: control,
+      destroy: jest.fn()
+    });
+    const callback = jest.fn();
+    require('./alexaActions.js').alexaColorTemperatureController.call({ log }, {
+      directive: {
+        header: { name: directive, namespace: 'Alexa.ColorTemperatureController', messageId: 'message', correlationToken: 'token' },
+        endpoint: { endpointId: 'endpoint', cookie: { [directive]: JSON.stringify({ deviceID: 'AA:BB', aid: 1, iid: 2 }) } },
+        payload: {}
+      }
+    }, callback);
+
+    expect(JSON.parse(control.mock.calls[0][1]).characteristics[0].value).toBe(mired);
+    expect(callback.mock.calls[0][1].context.properties[0].value).toBe(kelvin);
+  });
+});
+
 describe('validateEndpoint (deviceCleanup)', () => {
   // Load validateEndpoint in isolation, injecting the known endpoint set and reportDeviceError
   function loadValidateEndpoint(knownEndpointIds, reportDeviceError) {

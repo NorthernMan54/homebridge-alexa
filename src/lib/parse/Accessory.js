@@ -122,7 +122,10 @@ Accessory.prototype.toAlexa = function (context) {
         speaker = service.toAlexa(context);
       } else if (service.service === "Input Source") {
         // debug("toAlexa", service.toAlexa(context));
-        inputs = inputs.concat(service.toAlexa(context).cookie);
+        // Identifier is optional in HomeKit, and an input without one can't be selected
+        if (service.characteristics["Identifier"]) {
+          inputs = inputs.concat(service.toAlexa(context).cookie);
+        }
       }
     }
     if (speaker) {
