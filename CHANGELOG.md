@@ -13,6 +13,8 @@ All notable changes to this project will be documented in this file. This projec
 #### Fixes
 
 - A camera's microphone, recording switch, operating mode and data stream services are no longer published to Alexa, even with `cameras` off. Before, the recording switch showed up as a plug named after the camera, and "turn off" would stop recording. A camera's speaker is also dropped with `cameras` off; speakers on other accessories are unchanged.
+- Fixed a crash when a device or its Homebridge can't be reached during a relative change, such as "brighten the lamp" or "make the light warmer". Alexa is now told the device isn't responding, and nothing is sent to the device.
+- Fixed a crash when a Homebridge instance or child bridge disconnects before its events are registered, for example while it restarts (#842). Fixed in `hap-node-client` 0.2.10.
 - Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
 
 #### Changes
