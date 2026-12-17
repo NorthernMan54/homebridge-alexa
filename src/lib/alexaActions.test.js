@@ -487,6 +487,67 @@ const thermostatSetSingle = {
     }
   }
 };
+describe('Adjust directives read the current value first', () => {
+  const cookie = JSON.stringify({ deviceID: 'AA:BB', aid: 1, iid: 2 });
+  const cases = [
+    ['alexaPowerLevelController', 'AdjustPowerLevel', 'Alexa.PowerLevelController', { powerLevelDelta: 10 }, 60],
+    ['alexaRangeController', 'AdjustRangeValue', 'Alexa.RangeController', { rangeValueDelta: 10 }, 60],
+    ['alexaColorTemperatureController', 'IncreaseColorTemperature', 'Alexa.ColorTemperatureController', {}, 140],
+    ['alexaColorTemperatureController', 'DecreaseColorTemperature', 'Alexa.ColorTemperatureController', {}, 140],
+    ['alexaSpeaker', 'AdjustVolume', 'Alexa.Speaker', { volume: 10 }, 60]
+  ];
+  const context = { log: Object.assign(jest.fn(), { error: jest.fn(), warn: jest.fn() }) };
+  let control;
+
+  function send(controller, name, namespace, payload, statusReply) {
+    control = jest.fn((deviceID, body, callback) => callback(null, null));
+    setHomebridge({
+      HAPstatusByDeviceID: (deviceID, body, callback) => callback(...statusReply),
+      HAPcontrolByDeviceID: control,
+      destroy: jest.fn()
+    });
+    const message = {
+      directive: {
+        header: { name, namespace, messageId: 'message', correlationToken: 'token' },
+        endpoint: { endpointId: 'endpoint', cookie: { [name]: cookie } },
+        payload
+      }
+    };
+    const callback = jest.fn();
+    require('./alexaActions.js')[controller].call(context, message, callback);
+    expect(callback).toHaveBeenCalledTimes(1);
+    return callback.mock.calls[0];
+  }
+
+  afterAll(() => {
+    setHomebridge({ HAPstatusByDeviceID, HAPcontrolByDeviceID, destroy: jest.fn() });
+  });
+
+  describe.each(cases)('%s %s', (controller, name, namespace, payload, expected) => {
+    test.each([
+      ['Homebridge is unreachable', [new Error('connect ECONNREFUSED')], 'connect ECONNREFUSED'],
+      ['the device is not responding', [null, { characteristics: [{ aid: 1, iid: 2, status: -70402 }] }], 'Homebridge Error: -70402'],
+      ['the reply has no characteristics', [null, {}], 'Homebridge Error: no value returned']
+    ])('reports an error and changes nothing when %s', (_reason, statusReply, errorMessage) => {
+      const [err, response] = send(controller, name, namespace, payload, statusReply);
+
+      expect(err.message).toBe(errorMessage);
+      expect(response.event.header.name).toBe('ErrorResponse');
+      expect(response.event.header.correlationToken).toBe('token');
+      expect(response.event.payload).toEqual({ type: 'ENDPOINT_UNREACHABLE', message: errorMessage });
+      expect(control).not.toHaveBeenCalled();
+    });
+
+    test('sets the adjusted value', () => {
+      const [err, response] = send(controller, name, namespace, payload, [null, { characteristics: [{ aid: 1, iid: 2, value: 50 }] }]);
+
+      expect(err).toBeNull();
+      expect(response.event.header.name).toBe('Response');
+      expect(JSON.parse(control.mock.calls[0][1]).characteristics[0]).toEqual({ aid: 1, iid: 2, value: expected });
+    });
+  });
+});
+
 describe('validateEndpoint (deviceCleanup)', () => {
   // Load validateEndpoint in isolation, injecting the known endpoint set and reportDeviceError
   function loadValidateEndpoint(knownEndpointIds, reportDeviceError) {

@@ -250,6 +250,22 @@ function verifyDeviceInList(deviceList, deviceName) {
   return false;
 }
 
+/**
+ * getCurrentValue - Read the current value of a characteristic, for directives that adjust it
+ *
+ * @param  {object} haAction   deviceID, aid and iid of the characteristic
+ * @param  {function} callback function(err, value), err is set if Homebridge can't be reached or the device returned no value
+ */
+function getCurrentValue(haAction, callback) {
+  homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
+    const characteristic = status?.characteristics?.[0];
+    if (!err && typeof characteristic?.value !== 'number') {
+      err = new Error('Homebridge Error: ' + (characteristic?.status || 'no value returned'));
+    }
+    callback(err, characteristic?.value);
+  });
+}
+
 function alexaColorTemperatureController(message, callback) {
   var action = message.directive.header.name;
   var colorTemperature;
@@ -268,14 +284,18 @@ function alexaColorTemperatureController(message, callback) {
     case "increasecolortemperature":
       // This characteristic describes color temperature which is represented in the reciprocal megakelvin (MK-1) or mirek scale. MK = 1,000,000 / K where MK is the desired mirek value and K is temperature in Kelvins.
 
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("ColorTemperatureController-get", action, haAction.deviceID, status, err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("ColorTemperatureController-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
+        }
 
         var colorTemperatureDelta = 40;
         if (action.toLowerCase() === "decreasecolortemperature") {
           colorTemperatureDelta = -40;
         }
-        colorTemperature = status.characteristics[0].value + colorTemperatureDelta > 500 ? 500 : status.characteristics[0].value + colorTemperatureDelta;
+        colorTemperature = currentValue + colorTemperatureDelta > 500 ? 500 : currentValue + colorTemperatureDelta;
         colorTemperature = colorTemperature < 140 ? 140 : colorTemperature;
         var body = {
           "characteristics": [{
@@ -845,11 +865,15 @@ function alexaRangeController(message, callback) {
   switch (action.toLowerCase()) {
     case "adjustrangevalue":
       // Need to get current value prior to dimming
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("RangeController-get", action, haAction.deviceID, status, err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("RangeController-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
+        }
 
         var rangeValueDelta = message.directive.payload.rangeValueDelta;
-        rangeLevel = status.characteristics[0].value + rangeValueDelta > 100 ? 100 : status.characteristics[0].value + rangeValueDelta;
+        rangeLevel = currentValue + rangeValueDelta > 100 ? 100 : currentValue + rangeValueDelta;
         rangeLevel = rangeLevel < 0 ? 0 : rangeLevel;
         rangeLevel = (rangeLevel >= 0 && rangeLevel <= 100) ? rangeLevel : 0;
         var body = {
@@ -919,11 +943,15 @@ function alexaPowerLevelController(message, callback) {
   switch (action.toLowerCase()) {
     case "adjustpowerlevel":
       // Need to get current value prior to dimming
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("PowerLevelController-get", action, haAction.deviceID, status, err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("PowerLevelController-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
+        }
 
         var powerLevelDelta = message.directive.payload.powerLevelDelta;
-        powerLevel = status.characteristics[0].value + powerLevelDelta > 100 ? 100 : status.characteristics[0].value + powerLevelDelta;
+        powerLevel = currentValue + powerLevelDelta > 100 ? 100 : currentValue + powerLevelDelta;
         powerLevel = powerLevel < 0 ? 0 : powerLevel;
         var body = {
           "characteristics": [{
@@ -989,29 +1017,28 @@ function alexaSpeaker(message, callback) {
   switch (action.toLowerCase()) {
     case "adjustvolume":
       // Need to get current value prior to dimming
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("Speaker-get", action, haAction.deviceID, status, err);
-
-        if (!err) {
-          var volumeDelta = message.directive.payload.volume;
-          volume = status.characteristics[0].value + volumeDelta > 100 ? 100 : status.characteristics[0].value + volumeDelta;
-          volume = volume < 0 ? 0 : volume;
-          var body = {
-            "characteristics": [{
-              "aid": haAction.aid,
-              "iid": haAction.iid,
-              "value": volume
-            }]
-          };
-          homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
-            this.log("Speaker-set", action, haAction.deviceID, status, body, err);
-            var response = alexaMessages.alexaResponse(message, status, err, volume);
-            callback(err, response);
-            return;
-          }.bind(this));
-        } else {
-          callback(err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("Speaker-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
         }
+
+        var volumeDelta = message.directive.payload.volume;
+        volume = currentValue + volumeDelta > 100 ? 100 : currentValue + volumeDelta;
+        volume = volume < 0 ? 0 : volume;
+        var body = {
+          "characteristics": [{
+            "aid": haAction.aid,
+            "iid": haAction.iid,
+            "value": volume
+          }]
+        };
+        homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
+          this.log("Speaker-set", action, haAction.deviceID, status, body, err);
+          var response = alexaMessages.alexaResponse(message, status, err, volume);
+          callback(err, response);
+        }.bind(this));
       }.bind(this));
       break;
     case "setvolume":
