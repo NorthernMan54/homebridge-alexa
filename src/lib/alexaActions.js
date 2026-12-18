@@ -1245,7 +1245,7 @@ async function processStatusArray(statusArray, message) {
     // debug("processStatusArray", messageArray);
     var resultArray = await Promise.all(messageArray);
 
-    if (resultArray[0].length === 0) {
+    if (resultArray.flat().length === 0) {
       return (alexaMessages.alexaStateResponse(Error('No response from Homebridge'), message));
     } else {
       return (alexaMessages.alexaStateResponse(resultArray, message));

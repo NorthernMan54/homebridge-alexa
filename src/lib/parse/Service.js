@@ -92,6 +92,14 @@ function Service(devices, context) {
           this.endpointID = Buffer.from(this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + this.EPname + "-" + this.serviceType).toString('base64').replace(endpointReg, '#');
         }
       }.bind(this));
+      // A second service with the same bridge, manufacturer, name and type would get the same ID, and Alexa would drop it.
+      // The first keeps its ID, so existing devices don't change; later ones add the accessory and service ids.
+      if (context.endpointIDs) {
+        if (context.endpointIDs.has(this.endpointID)) {
+          this.endpointID = Buffer.from(this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + (this.EPname || context.info.Name) + "-" + this.serviceType + "-" + this.aid + "-" + this.iid).toString('base64').replace(endpointReg, '#');
+        }
+        context.endpointIDs.add(this.endpointID);
+      }
       // second pass to grab service names
       devices.characteristics.forEach(function (element) {
         if (element.type.substring(0, 8) === '00000023' && element.description === "Name") {
