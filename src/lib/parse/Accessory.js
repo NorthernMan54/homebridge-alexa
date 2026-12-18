@@ -13,6 +13,7 @@ const CAMERA_SIDE_SERVICES = [
   "0000021A", // Camera Operating Mode
   "00000129" // Data Stream Transport Management
 ];
+const MOTION_SENSOR = "00000085";
 
 
 /*
@@ -81,7 +82,10 @@ function Accessory(devices, context) {
     // A camera's own controls would otherwise become Alexa devices sharing its name: its microphone as a speaker,
     // and its recording switch as a plug that "turn off" would flip. The camera endpoint is the device.
     for (const iid in this.services) {
-      if (CAMERA_SIDE_SERVICES.includes(this.services[iid].type)) {
+      // The camera's motion sensor shares its name too, so it's only published when the camera itself isn't. One with a
+      // name of its own, such as a person detection sensor, is kept.
+      const service = this.services[iid];
+      if (CAMERA_SIDE_SERVICES.includes(service.type) || (this.camera && service.type === MOTION_SENSOR && service.name === this.camera.name)) {
         delete this.services[iid];
       }
     }

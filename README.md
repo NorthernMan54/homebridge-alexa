@@ -343,6 +343,7 @@ What you get:
 * Each Homebridge camera becomes an Alexa camera.  A doorbell with a camera becomes a video doorbell and keeps its existing Alexa device, so doorbell routines keep working, and an Echo Show can pop up the live view when it's pressed.
 * Video goes straight from the camera to Alexa, so live view adds almost no load on Homebridge.
 * Sound from the camera, where it has a microphone.
+* A camera's motion sensor is no longer a separate Alexa device, unless it has a name of its own.  Alexa routines that use it stop working.
 
 Limits:
 
