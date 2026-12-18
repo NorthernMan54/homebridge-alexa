@@ -14,7 +14,8 @@ const { Buffer } = require('buffer');
 
 var homebridge;
 var hbDevices;
-var knownEndpointIds = new Set(); // endpointIds from the last discovery, used by deviceCleanup
+const CLEANUP_REFRESHES = 3; // deviceCleanup only removes a device missing from this many refreshes in a row
+var recentEndpointIds = []; // endpointIds from each of the last CLEANUP_REFRESHES refreshes, newest last
 var cameraSessions;
 
 module.exports = {
@@ -142,7 +143,7 @@ function alexaDiscovery(message, callback) {
     response.event.payload.endpoints = checkDeviceList.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeLargeCookieEndpoints.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeDuplicateEndpoints.call(this, response.event.payload.endpoints);
-    knownEndpointIds = new Set(response.event.payload.endpoints.map(endpoint => endpoint.endpointId));
+    recordDiscovery(response.event.payload.endpoints, !message);
 
     var deleteSeen = [];
 
@@ -1352,17 +1353,35 @@ function alexaEvent(events) {
 const pendingErrors = new Set();
 let errorReportTimer = null;
 
+// Alexa can ask for a discovery while a refresh is still collecting bridges, so only a finished refresh counts as a new one
+function recordDiscovery(endpoints, isRefresh) {
+  if (isRefresh) {
+    recentEndpointIds = recentEndpointIds.concat(new Set()).slice(-CLEANUP_REFRESHES);
+  }
+  const latest = recentEndpointIds.at(-1);
+  if (latest) {
+    endpoints.forEach(endpoint => latest.add(endpoint.endpointId));
+  }
+}
+
+// A bridge that is restarting or slow to answer is missing from a refresh, so one miss doesn't mean its devices are gone.
+// If no refresh found anything, the problem is discovery and not the devices.
+function isGone(endpointId) {
+  return recentEndpointIds.length >= CLEANUP_REFRESHES
+    && recentEndpointIds.some(ids => ids.size > 0)
+    && !recentEndpointIds.some(ids => ids.has(endpointId));
+}
+
 /**
  * validateEndpoint - deviceCleanup check of an incoming directive's endpointId against the
- * endpoints from the last discovery. Unknown endpoints are reported for deletion.
- * Requests are allowed until the first discovery has populated the list.
+ * endpoints from the last few refreshes. Endpoints that are gone are reported for deletion.
  *
  * @param  {object} message Alexa directive
  * @return {boolean}        true if the directive should be processed
  */
 function validateEndpoint(message) {
   const endpointId = message?.directive?.endpoint?.endpointId;
-  if (!this.deviceCleanup || !endpointId || knownEndpointIds.size === 0 || knownEndpointIds.has(endpointId)) {
+  if (!this.deviceCleanup || !endpointId || !isGone(endpointId)) {
     return true;
   }
   this.log.warn("deviceCleanup: %s for unknown device '%s'", message.directive.header.name, Buffer.from(endpointId, 'base64').toString());
@@ -1373,10 +1392,9 @@ function validateEndpoint(message) {
 function reportDeviceError(message, reason = "Device not responding") {
   const endpointId = message.directive.endpoint.endpointId;
 
-  // Nothing is reported until the first discovery has completed: before then no Homebridge has been found, so every
-  // device looks gone. Amazon asks for device state as soon as the skill connects, which can be before discovery ends.
-  if (knownEndpointIds.size === 0) {
-    debug("deviceCleanup: %s before discovery completed, no delete report", reason, endpointId);
+  // Homebridge had this device recently, or hasn't been up long enough to tell, so it may only be restarting
+  if (!isGone(endpointId)) {
+    debug("deviceCleanup: %s, but not missing for %s refreshes, no delete report", reason, CLEANUP_REFRESHES, endpointId);
     return;
   }
 
@@ -1397,13 +1415,15 @@ function reportDeviceError(message, reason = "Device not responding") {
 }
 
 function sendDeleteReport() {
-  if (pendingErrors.size === 0 || knownEndpointIds.size === 0) {
+  // Check again, as a device may have come back since its report was scheduled
+  const gone = Array.from(pendingErrors).filter(isGone);
+  if (gone.length === 0) {
     pendingErrors.clear();
     errorReportTimer = null;
     return;
   }
 
-  const endpoints = Array.from(pendingErrors).map(id => ({ endpointId: id }));
+  const endpoints = gone.map(id => ({ endpointId: id }));
   debug("sendDeleteReport", endpoints);
   try {
     alexaLocal.alexaEvent({

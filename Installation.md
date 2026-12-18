@@ -190,7 +190,7 @@ sudo npm install -g homebridge-alexa
 ```
 
 #### deviceCleanup
-  - This enables automated cleanup of missing or orphan devices within the Alexa environment.  When this is enabled, if a request is received from Alexa for a device that is no longer in homebridge, the plugin will send a request to Alexa to delete the device.
+  - This enables automated cleanup of missing or orphan devices within the Alexa environment.  When this is enabled, if a request is received from Alexa for a device that is no longer in homebridge, the plugin will send a request to Alexa to delete the device.  A device is only deleted once it has been missing from three refreshes in a row ( see `refresh` ), so restarting a bridge doesn't remove its devices.
 
 ```
 "platforms": [
