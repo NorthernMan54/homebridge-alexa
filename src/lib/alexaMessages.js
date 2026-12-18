@@ -517,6 +517,11 @@ function alexaStateResponse(properties, message) {
   var correlationToken = message.directive.header.correlationToken;
   var response;
 
+  // A combined device on several bridges returns one array of properties per bridge
+  if (!(properties instanceof Error) && properties.every(Array.isArray)) {
+    properties = [properties.flat()];
+  }
+
   if (properties instanceof Error || properties[0].length === 0) {
     // console.log("ERROR: alexaStateResponse", properties.message);
     response = {
@@ -639,7 +644,7 @@ function eventMessage(event, device) {
                   "properties": [{
                     "namespace": "Alexa.ContactSensor",
                     "name": "detectionState",
-                    "value": device[event.value.toString()],
+                    "value": device.closedValue === undefined ? device[event.value.toString()] : (event.value === device.closedValue ? "NOT_DETECTED" : "DETECTED"),
                     "timeOfSample": now.toISOString(),
                     "uncertaintyInMilliseconds": 500
                   }]

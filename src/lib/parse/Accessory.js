@@ -26,6 +26,7 @@ function Accessory(devices, context) {
   this.homebridge = context.homebridge;
   this.id = context.id;
   this.options = context.options;
+  this.endpointIDs = context.endpointIDs;
   this.services = {};
   this.playback = false;
   this.television = false;

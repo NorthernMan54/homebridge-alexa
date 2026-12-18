@@ -29,6 +29,7 @@ function Homebridge(devices, context) {
     alexaAlertSensors: context.alexaAlertSensors,
   };
   this.playback = {};
+  this.endpointIDs = new Set(); // Endpoint IDs already used by this bridge's services
   devices.accessories.accessories.forEach(function (element) {
     var accessory = new Accessory(element, this);
     if (this.accessories[accessory.name + accessory.aid]) {

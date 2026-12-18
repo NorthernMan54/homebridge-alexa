@@ -48,14 +48,6 @@ function Characteristic(devices, context) {
   };
 }
 
-// HomeKit devices list the values they support in up to three ways, all optional
-function _isValidValue(value, devices) {
-  const range = devices["valid-values-range"];
-  return (!devices["valid-values"] || devices["valid-values"].includes(value))
-    && (!range || (value >= range[0] && value <= range[1]))
-    && value >= (devices.minValue ?? value) && value <= (devices.maxValue ?? value);
-}
-
 function _getActions(description, context, devices) {
   var cookie = {};
   var reportState = [];
@@ -140,6 +132,13 @@ function _getActions(description, context, devices) {
         //  "4": "DETECTED",
         "template": "ContactSensor"
       };
+      if (description === "Current Position") {
+        // A blind is 0 when closed and anything above 0 is open, so every position sends a value, as ReportState does
+        const event = hapEvents[JSON.stringify({ "deviceID": context.deviceID, "aid": context.aid, "iid": context.liid })];
+        delete event["0"];
+        delete event["1"];
+        event.closedValue = 0;
+      }
       break;
     case "Target Door State": // TargetDoorState
       if (context.options.door) {
@@ -306,7 +305,7 @@ function _getActions(description, context, devices) {
       // Characteristic.TargetHeatingCoolingState.AUTO = 3;
       cookie["thermostatMode"] = messages.cookie(context);
       Object.entries({ OFF: 0, HEAT: 1, COOL: 2, AUTO: 3 }).forEach(([mode, value]) => {
-        if (_isValidValue(value, devices)) {
+        if (messages.isValidValue(value, devices)) {
           cookie["thermostatMode" + mode] = messages.cookieV(value, context);
         }
       });
@@ -321,7 +320,7 @@ function _getActions(description, context, devices) {
       cookie["thermostatMode"] = messages.cookie(context);
       cookie["thermostatModeOFF"] = messages.cookieV(0, Object.assign({}, context, { liid: context.activeIid }));
       Object.entries({ HEAT: 1, COOL: 2, AUTO: 0 }).forEach(([mode, value]) => {
-        if (_isValidValue(value, devices)) {
+        if (messages.isValidValue(value, devices)) {
           cookie["thermostatMode" + mode] = JSON.stringify(Object.assign(JSON.parse(messages.cookieV(value, context)), { "activeIid": context.activeIid }));
         }
       });
@@ -369,6 +368,9 @@ function _getActions(description, context, devices) {
         cookie["Next"] = messages.cookieV(7, context);
       }
       cookie["Previous"] = messages.cookieV(6, context);
+      if (messages.isValidValue(messages.REWIND, devices)) {
+        cookie["Rewind"] = messages.cookieV(messages.REWIND, context);
+      }
       break;
     default:
     // debug("Missing Characteristic '%s' %s - %s", description, context.name, context.function);

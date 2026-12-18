@@ -221,6 +221,9 @@ function removeDuplicateEndpoints(endpoints) {
 function checkDeviceList(endpoints) {
   if (this.deviceList && this.deviceList.length > 0 && ['allow', 'deny'].includes(this.deviceListHandling)) {
     this.log(`INFO: DeviceList - The following devices are ${this.deviceListHandling} =>`, this.deviceList);
+    invalidDevicePatterns(this.deviceList).forEach((pattern) => {
+      this.log.error(`ERROR: deviceList entry '${pattern}' is not a valid regular expression, so it only matches a device with exactly that name. To match names ending in a word, use '.*Lamp' rather than '*Lamp'.`);
+    });
     var response = [];
     endpoints.forEach((endpoint) => {
       if (this.deviceListHandling === "allow") {
@@ -243,11 +246,28 @@ function checkDeviceList(endpoints) {
   }
 }
 
+// An entry matches a device with exactly that name, or as a regular expression. A blank entry matches nothing
 function verifyDeviceInList(deviceList, deviceName) {
-  for (let i = 0, len = deviceList.length; i < len; i++) {
-    if (deviceName === deviceList[i] || deviceName.match(new RegExp(deviceList[i]))) return true;
-  }
-  return false;
+  return deviceList.some(function (pattern) {
+    if (typeof pattern !== 'string' || !pattern.trim()) return false;
+    if (deviceName === pattern) return true;
+    try {
+      return new RegExp(pattern).test(deviceName);
+    } catch {
+      return false; // Not a valid regular expression, so only the exact name matches
+    }
+  });
+}
+
+function invalidDevicePatterns(deviceList) {
+  return deviceList.filter(function (pattern) {
+    try {
+      new RegExp(pattern);
+      return false;
+    } catch {
+      return true;
+    }
+  });
 }
 
 /**
@@ -1073,7 +1093,8 @@ function alexaStepSpeaker(message, callback) {
   var action = message.directive.header.name;
   var volume, haAction;
   try {
-    haAction = JSON.parse(message.directive.endpoint.cookie[action]);
+    // A speaker with both Volume and Volume Selector keeps the selector under StepAdjustVolume
+    haAction = JSON.parse((action === "AdjustVolume" && message.directive.endpoint.cookie["StepAdjustVolume"]) || message.directive.endpoint.cookie[action]);
   } catch (e) {
     this.log("alexaStepSpeaker missing action", action, e.message, message.directive.endpoint.cookie);
     var response = alexaMessages.alexaResponse(message, "", e);
@@ -1245,7 +1266,7 @@ async function processStatusArray(statusArray, message) {
     // debug("processStatusArray", messageArray);
     var resultArray = await Promise.all(messageArray);
 
-    if (resultArray[0].length === 0) {
+    if (resultArray.flat().length === 0) {
       return (alexaMessages.alexaStateResponse(Error('No response from Homebridge'), message));
     } else {
       return (alexaMessages.alexaStateResponse(resultArray, message));

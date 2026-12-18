@@ -8,6 +8,8 @@ module.exports = {
   doorReportState: doorReportState,
   cookie: cookie,
   cookieV: cookieV,
+  isValidValue: isValidValue,
+  REWIND: 0, // Characteristic.RemoteKey.REWIND
   isAppleTV: isAppleTV,
   isYamaha: isYamaha,
   atvButton: atvButton,
@@ -286,6 +288,7 @@ function mergeCookies(into, from) {
     switch (cookie) {
       case "SetMute":
       case "AdjustVolume":
+      case "StepAdjustVolume":
       case "SetVolume":
         // debug("merge cookie %s = %s into %s", cookie, from[cookie], JSON.stringify(into));
         into[cookie] = from[cookie];
@@ -325,6 +328,14 @@ function mergeInputCookies(into, from) {
 
   }
   return inputs;
+}
+
+// HomeKit devices list the values they support in up to three ways, all optional
+function isValidValue(value, devices = {}) {
+  const range = devices["valid-values-range"];
+  return (!devices["valid-values"] || devices["valid-values"].includes(value))
+    && (!range || (value >= range[0] && value <= range[1]))
+    && value >= (devices.minValue ?? value) && value <= (devices.maxValue ?? value);
 }
 
 function mergeCapabilities(into, from) {
@@ -870,7 +881,7 @@ function lookupCapabilities(capability, options, operations, devices) {
         "type": "AlexaInterface",
         "interface": "Alexa.PlaybackController",
         "version": "3",
-        "supportedOperations": ["Play", "Pause", "Stop", "Next", "Rewind"]
+        "supportedOperations": ["Play", "Pause", "Stop", "Next"].concat(isValidValue(0, devices) ? ["Rewind"] : [])
       });
       break;
     default:
@@ -1212,6 +1223,8 @@ function channel(options, accessories) {
 function combine(options, accessories) {
   var cleanup = [];
   var combine = [];
+  // A mistake in one entry skips that entry, it must not stop discovery
+  const logError = (message) => (options.log && options.log.error ? options.log.error(message) : debug(message));
   // debug("Combine", Array.isArray(options.combine), options.combine);
   if (!Array.isArray(options.combine)) {
     combine.push(options.combine);
@@ -1222,8 +1235,15 @@ function combine(options, accessories) {
   combine.forEach(function (combine) {
     var from = [];
     var target;
+    var fromCleanup = [];
 
     debug("combine", combine);
+    const fromNames = typeof combine?.from === 'string' ? [combine.from] : combine?.from;
+    if (typeof combine?.into !== 'string' || !Array.isArray(fromNames) || fromNames.length < 1) {
+      logError(`ERROR: combine entry ${JSON.stringify(combine)} skipped. Each entry needs 'into', a device name, and 'from', a list of device names.`);
+      return;
+    }
+    combine = { into: combine.into, from: fromNames };
     for (const endpoint in accessories.event.payload.endpoints) {
       // debug(endpoint);
       // debug("endpoints", combine, accessories.event.payload.endpoints[endpoint].friendlyName);
@@ -1234,19 +1254,23 @@ function combine(options, accessories) {
         // debug("unit", unit);
         if (unit === accessories.event.payload.endpoints[endpoint].friendlyName) {
           from.push(accessories.event.payload.endpoints[endpoint]);
-          cleanup.push(endpoint);
+          fromCleanup.push(endpoint);
         }
       });
     }
 
-    if (from && accessories.event.payload.endpoints[target]) {
+    // issue #388 - Better debugging
+    combine.from.filter(name => !from.some(device => device.friendlyName === name)).forEach(function (name) {
+      logError(`ERROR: combine from device '${name}' not found.`);
+    });
+    if (from.length && accessories.event.payload.endpoints[target]) {
       // debug("Combine", accessories.event.payload.endpoints[target], from);
       _combineAlexaDevices(accessories.event.payload.endpoints[target], from);
+      // Only remove the from devices once they are part of the into device
+      cleanup = cleanup.concat(fromCleanup);
       // console.log('\n', JSON.stringify(accessories));
-    } else {
-      // issue #388 - Better debugging
-      if (!target) debug('ERROR: Missing combine into device \'%s\'', combine.into);
-      if (from.length < 1) debug('ERROR: Missing combine from devices \'%s\'', combine.from);
+    } else if (!target) {
+      logError(`ERROR: combine into device '${combine.into}' not found, so its from devices were kept as they are.`);
     }
     //  } else {
     //    console.log("ERROR: combine settings problem");
@@ -1550,9 +1574,15 @@ function checkEventDeviceList(endpoints) {
   }
 }
 
+// An entry matches a device with exactly that name, or as a regular expression. A blank entry matches nothing
 function verifyDeviceInList(deviceList, deviceName) {
-  for (let i = 0, len = deviceList.length; i < len; i++) {
-    if (deviceName === deviceList[i] || deviceName.match(new RegExp(deviceList[i]))) return true;
-  }
-  return false;
+  return deviceList.some(function (pattern) {
+    if (typeof pattern !== 'string' || !pattern.trim()) return false;
+    if (deviceName === pattern) return true;
+    try {
+      return new RegExp(pattern).test(deviceName);
+    } catch {
+      return false; // Not a valid regular expression, so only the exact name matches
+    }
+  });
 }

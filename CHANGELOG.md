@@ -12,15 +12,23 @@ All notable changes to this project will be documented in this file. This projec
 
 #### Fixes
 
+- Fixed `combine` for devices on two different Homebridge bridges: Alexa now gets the state of both bridges, not just the first one's.
+- Two accessories on the same bridge with the same name, manufacturer and type (for example two lamps both called "Lamp") are now both discovered. Before, the second was dropped. The first keeps its existing Alexa device; the second is new, so ask Alexa to discover devices again to see it.
 - A camera's microphone, recording switch, operating mode and data stream services are no longer published to Alexa, even with `cameras` off. Before, the recording switch showed up as a plug named after the camera, and "turn off" would stop recording. A camera's speaker is also dropped with `cameras` off; speakers on other accessories are unchanged.
 - Fixed a crash when a device or its Homebridge can't be reached during a relative change, such as "brighten the lamp" or "make the light warmer". Alexa is now told the device isn't responding, and nothing is sent to the device.
 - Fixed a crash when a Homebridge instance or child bridge disconnects before its events are registered, for example while it restarts (#842). Fixed in `hap-node-client` 0.2.10.
+- Blinds now tell Alexa their real position changes. Before, a blind that closed was reported as open, and a blind stopped part way reported nothing, so routines triggered by a blind opening or closing didn't run correctly. A blind now counts as closed only when fully closed and as open at any other position, the same as when Alexa asks for its state. Nothing needs to be rediscovered.
 - Garage doors now report the right state when Alexa asks. Before, a closed door was reported as open, and an open door as closed. Ask Alexa to discover devices after upgrading to pick this up.
 - "Make the light cooler" and "make the light warmer" are no longer swapped.
 - A television input without an identifier no longer stops all devices from being discovered. That input is left out.
 - Heater-coolers, such as air conditioners, now use the right modes. Before, auto was shown as off, "off" set auto, "auto" failed, and a unit that was off was shown as heating or cooling. Setting heat, cool or auto now also turns the unit on.
 - Thermostats and heater-coolers now only offer Alexa the modes they support, for example no "cool" on a heat-only thermostat. Ask Alexa to discover devices after upgrading to pick up both changes.
+- A `deviceList` entry that isn't a valid regular expression, such as `*Lamp`, no longer stops discovery. It's logged and only matches a device with exactly that name. A blank entry now matches nothing; before, it matched every device.
+- A `combine` entry without `into` or `from` no longer stops discovery. It's logged and skipped. `from` can also be a single name.
+- If `combine.into` names no device, the `from` devices are now kept instead of disappearing from Alexa. Names that match no device are logged as errors instead of only in debug mode.
 - Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
+- On a television whose speaker has both Volume and Volume Selector, "volume up" and "volume down" no longer set the volume to 0, and "turn it up by 10" now changes the volume. Ask Alexa to discover devices after upgrading to pick this up.
+- "Rewind" now works on televisions that support it. Before, it was offered to Alexa but always failed. A television that can't rewind no longer offers it. Ask Alexa to discover devices after upgrading to pick this up.
 
 #### Changes
 
