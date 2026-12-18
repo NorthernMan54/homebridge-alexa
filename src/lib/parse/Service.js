@@ -209,6 +209,15 @@ Service.prototype.toAlexa = function (context) {
     }
   }
 
+  // A speaker with both Volume and Volume Selector: both want the AdjustVolume cookie, and the one listed last would win.
+  // Alexa.Speaker keeps AdjustVolume ( a percentage ), Alexa.StepSpeaker gets StepAdjustVolume ( up / down )
+  const volume = this.characteristics["Volume"]?.cookie?.AdjustVolume;
+  const selector = this.characteristics["Volume Selector"]?.cookie?.AdjustVolume;
+  if (volume && selector) {
+    cookie["AdjustVolume"] = volume;
+    cookie["StepAdjustVolume"] = selector;
+  }
+
   // Special devices that span mulitple getCharacteristics
   // debug("Service", this.service);
   try {

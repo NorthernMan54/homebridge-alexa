@@ -8,6 +8,8 @@ module.exports = {
   doorReportState: doorReportState,
   cookie: cookie,
   cookieV: cookieV,
+  isValidValue: isValidValue,
+  REWIND: 0, // Characteristic.RemoteKey.REWIND
   isAppleTV: isAppleTV,
   isYamaha: isYamaha,
   atvButton: atvButton,
@@ -286,6 +288,7 @@ function mergeCookies(into, from) {
     switch (cookie) {
       case "SetMute":
       case "AdjustVolume":
+      case "StepAdjustVolume":
       case "SetVolume":
         // debug("merge cookie %s = %s into %s", cookie, from[cookie], JSON.stringify(into));
         into[cookie] = from[cookie];
@@ -325,6 +328,14 @@ function mergeInputCookies(into, from) {
 
   }
   return inputs;
+}
+
+// HomeKit devices list the values they support in up to three ways, all optional
+function isValidValue(value, devices = {}) {
+  const range = devices["valid-values-range"];
+  return (!devices["valid-values"] || devices["valid-values"].includes(value))
+    && (!range || (value >= range[0] && value <= range[1]))
+    && value >= (devices.minValue ?? value) && value <= (devices.maxValue ?? value);
 }
 
 function mergeCapabilities(into, from) {
@@ -870,7 +881,7 @@ function lookupCapabilities(capability, options, operations, devices) {
         "type": "AlexaInterface",
         "interface": "Alexa.PlaybackController",
         "version": "3",
-        "supportedOperations": ["Play", "Pause", "Stop", "Next", "Rewind"]
+        "supportedOperations": ["Play", "Pause", "Stop", "Next"].concat(isValidValue(0, devices) ? ["Rewind"] : [])
       });
       break;
     default:

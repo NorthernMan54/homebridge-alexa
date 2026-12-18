@@ -25,6 +25,8 @@ All notable changes to this project will be documented in this file. This projec
 - A `combine` entry without `into` or `from` no longer stops discovery. It's logged and skipped. `from` can also be a single name.
 - If `combine.into` names no device, the `from` devices are now kept instead of disappearing from Alexa. Names that match no device are logged as errors instead of only in debug mode.
 - Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
+- On a television whose speaker has both Volume and Volume Selector, "volume up" and "volume down" no longer set the volume to 0, and "turn it up by 10" now changes the volume. Ask Alexa to discover devices after upgrading to pick this up.
+- "Rewind" now works on televisions that support it. Before, it was offered to Alexa but always failed. A television that can't rewind no longer offers it. Ask Alexa to discover devices after upgrading to pick this up.
 
 #### Changes
 

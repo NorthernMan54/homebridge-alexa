@@ -2810,6 +2810,7 @@
             "Stop": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":12,\"value\":9}",
             "Next": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":12,\"value\":8}",
             "Previous": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":12,\"value\":6}",
+            "Rewind": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":12,\"value\":0}",
             "TurnOn": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":9,\"value\":1}",
             "TurnOff": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":9,\"value\":0}",
             "Active Identifier": "{\"deviceID\":\"32:6C:6C:2B:4F:33\",\"aid\":1,\"iid\":10}",
