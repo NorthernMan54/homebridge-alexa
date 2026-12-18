@@ -55,7 +55,7 @@
     "bottleneck": "2.19.5",
     "debug": "4.4.3",
     "ffmpeg-for-homebridge": "^2.2.2",
-    "hap-node-client": "^0.2.10-beta.3",
+    "hap-node-client": "^0.2.10",
     "is-my-json-valid": "2.20.6",
     "mqtt": "5.16.1",
     "werift": "0.29.4"
