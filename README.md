@@ -346,7 +346,7 @@ What you get:
 
 Limits:
 
-* Node.js 22 or later.
+* Node.js 22.12 or later.
 * Works with cameras from homebridge-camera-ffmpeg, homebridge-unifi-protect and other plugins using standard HomeKit cameras.  Cameras in the new iOS 27 format work too, but need more processing power and an updated HAP-NodeJS ( see [docs/Cameras.md](docs/Cameras.md) ).
 * Live view only: no talking back, no pan / tilt / zoom, no recordings or snapshots.  The Echo Show still shows a "Hold to Speak" button, which Alexa doesn't let us hide; pressing it does nothing.
 * The picture runs a few seconds behind real time.

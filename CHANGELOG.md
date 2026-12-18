@@ -32,7 +32,7 @@ All notable changes to this project will be documented in this file. This projec
 
 #### Changes
 
-- **Node.js 22 or later is now required.**
+- **Node.js 22.12 or later is now required.**
 - New dependencies: `werift` (WebRTC) and `ffmpeg-for-homebridge`.
 - Node.js 20 is dropped from the CI test matrix.
 

@@ -90,7 +90,7 @@
       "cameras": {
         "title": "<b>Cameras (experimental)</b>",
         "type": "boolean",
-        "description": "Expose HomeKit cameras to Alexa for live view on Echo Show and Fire TV. A doorbell with a camera becomes one video doorbell. Live view with one-way audio (AAC-ELD audio is converted to Opus with Homebridge's ffmpeg). Requires Node.js 22 or later.",
+        "description": "Expose HomeKit cameras to Alexa for live view on Echo Show and Fire TV. A doorbell with a camera becomes one video doorbell. Live view with one-way audio (AAC-ELD audio is converted to Opus with Homebridge's ffmpeg). Requires Node.js 22.12 or later.",
         "placeholder": false
       },
       "cameraIceServers": {
