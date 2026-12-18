@@ -715,7 +715,7 @@ describe('validateEndpoint (deviceCleanup)', () => {
     const start = content.indexOf('function validateEndpoint');
     const end = content.indexOf('function reportDeviceError', start);
     const source = content.substring(start, end).replace(/\/\*\*[\s\S]*$/, '');
-    return new Function('knownEndpointIds', 'reportDeviceError', `${source}\nreturn validateEndpoint;`)(knownEndpointIds, reportDeviceError);
+    return new Function('isGone', 'reportDeviceError', `${source}\nreturn validateEndpoint;`)(id => knownEndpointIds.size > 0 && !knownEndpointIds.has(id), reportDeviceError);
   }
 
   const msg = (endpointId) => ({ directive: { header: { namespace: 'Alexa.PowerController', name: 'TurnOn' }, endpoint: { endpointId } } });
@@ -765,8 +765,8 @@ describe('reportDeviceError (deviceCleanup)', () => {
     const start = content.indexOf('function reportDeviceError');
     const end = content.indexOf('function sendDeleteReport', start);
     const source = content.substring(start, end);
-    return new Function('knownEndpointIds', 'pendingErrors', 'sendDeleteReport', 'debug',
-      `let errorReportTimer = null;\n${source}\nreturn reportDeviceError;`)(knownEndpointIds, pendingErrors, sendDeleteReport, () => { });
+    return new Function('isGone', 'pendingErrors', 'sendDeleteReport', 'debug', 'CLEANUP_REFRESHES',
+      `let errorReportTimer = null;\n${source}\nreturn reportDeviceError;`)(id => knownEndpointIds.size > 0 && !knownEndpointIds.has(id), pendingErrors, sendDeleteReport, () => { }, 3);
   }
 
   const msg = { directive: { header: { name: 'ReportState' }, endpoint: { endpointId: 'device-1' } } };
