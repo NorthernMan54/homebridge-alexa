@@ -1073,7 +1073,8 @@ function alexaStepSpeaker(message, callback) {
   var action = message.directive.header.name;
   var volume, haAction;
   try {
-    haAction = JSON.parse(message.directive.endpoint.cookie[action]);
+    // A speaker with both Volume and Volume Selector keeps the selector under StepAdjustVolume
+    haAction = JSON.parse((action === "AdjustVolume" && message.directive.endpoint.cookie["StepAdjustVolume"]) || message.directive.endpoint.cookie[action]);
   } catch (e) {
     this.log("alexaStepSpeaker missing action", action, e.message, message.directive.endpoint.cookie);
     var response = alexaMessages.alexaResponse(message, "", e);

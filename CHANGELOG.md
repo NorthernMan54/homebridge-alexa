@@ -21,6 +21,8 @@ All notable changes to this project will be documented in this file. This projec
 - Heater-coolers, such as air conditioners, now use the right modes. Before, auto was shown as off, "off" set auto, "auto" failed, and a unit that was off was shown as heating or cooling. Setting heat, cool or auto now also turns the unit on.
 - Thermostats and heater-coolers now only offer Alexa the modes they support, for example no "cool" on a heat-only thermostat. Ask Alexa to discover devices after upgrading to pick up both changes.
 - Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
+- On a television whose speaker has both Volume and Volume Selector, "volume up" and "volume down" no longer set the volume to 0, and "turn it up by 10" now changes the volume. Ask Alexa to discover devices after upgrading to pick this up.
+- "Rewind" now works on televisions that support it. Before, it was offered to Alexa but always failed. A television that can't rewind no longer offers it. Ask Alexa to discover devices after upgrading to pick this up.
 
 #### Changes
 
