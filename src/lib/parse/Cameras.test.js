@@ -68,11 +68,14 @@ describe('Camera discovery', () => {
     expect(JSON.parse(porchOn[0].cookie.ReportState).map(r => r.interface)).toContain('Alexa.EndpointHealth');
   });
 
-  test('all other endpoints are unchanged', () => {
+  test('all other endpoints are unchanged, apart from camera motion sensors', () => {
+    const cameraNames = on.filter(rtc).map(e => e.friendlyName);
+    const cameraMotion = (e) => e.displayCategories[0] === 'MOTION_SENSOR' && cameraNames.includes(e.friendlyName);
+    expect(on.filter(cameraMotion)).toHaveLength(0);
     const changed = (e) => rtc(e) || e.cookie.Camera;
     const offIds = new Set(on.filter(changed).map(e => e.endpointId));
-    expect(on.filter(e => !changed(e))).toEqual(off.filter(e => !offIds.has(e.endpointId)));
-    expect(on).toHaveLength(off.length + 5);
+    expect(on.filter(e => !changed(e))).toEqual(off.filter(e => !offIds.has(e.endpointId) && !cameraMotion(e)));
+    expect(on).toHaveLength(off.length + 5 - off.filter(cameraMotion).length);
   });
 });
 
@@ -85,11 +88,19 @@ describe('Camera side services', () => {
       .map(e => `${e.friendlyName} ${e.displayCategories.join('/')} ${e.capabilities.filter(c => c.interface !== 'Alexa').map(c => c.interface).join(',')}`);
   };
 
-  test('with cameras on, the camera replaces its microphone and recording switch', () => {
+  test('with cameras on, the camera replaces its microphone, recording switch and motion sensor', () => {
     expect(endpoints(true).sort()).toEqual([
       'Driveway CAMERA Alexa.RTCSessionController,Alexa.EndpointHealth',
-      'Driveway MOTION_SENSOR Alexa.MotionSensor',
     ]);
+  });
+
+  test('with cameras on, a motion sensor with its own name is kept', () => {
+    const people = JSON.parse(JSON.stringify(camera));
+    people[0].accessories.accessories.forEach(accessory => accessory.services.filter(s => s.type.startsWith('00000085')).forEach(sensor => {
+      sensor.characteristics.find(c => c.type.startsWith('00000023')).value = 'Driveway People';
+    }));
+    const context = { routines: false, speakers: [], deviceListHandling: 'none', deviceList: [], cameras: true };
+    expect(new Homebridges(people, context).toAlexa(context, null).event.payload.endpoints.map(e => e.friendlyName).sort()).toEqual(['Driveway', 'Driveway People']);
   });
 
   test('with cameras off, camera side services are dropped', () => {
@@ -125,7 +136,6 @@ describe('iOS 27 camera form', () => {
     const endpoints = discover(true);
     expect(summary(endpoints)).toEqual([
       'Driveway CAMERA Alexa.RTCSessionController,Alexa.EndpointHealth',
-      'Driveway MOTION_SENSOR Alexa.MotionSensor',
     ]);
     const cookie = JSON.parse(endpoints.find(e => e.cookie.Camera).cookie.Camera);
     expect(cookie).toEqual(expect.objectContaining({ name: 'Driveway', form: 'tiers' }));
