@@ -12,6 +12,8 @@ var CameraError = cameraUtils.CameraError;
 const process = require('process');
 const { Buffer } = require('buffer');
 
+const NEUTRAL_WHITE = 250; // mireds, 4000K
+
 var homebridge;
 var hbDevices;
 var knownEndpointIds = new Set(); // endpointIds from the last discovery, used by deviceCleanup
@@ -290,6 +292,11 @@ function getCurrentValue(haAction, callback) {
   });
 }
 
+// Keeps a color temperature, in mireds, within the light's range. Devices discovered before 0.11.0 have no range in their cookie
+function clampMireds(mireds, haAction) {
+  return Math.min(Math.max(mireds, haAction.minValue ?? 140), haAction.maxValue ?? 500);
+}
+
 function alexaColorTemperatureController(message, callback) {
   var action = message.directive.header.name;
   var colorTemperature;
@@ -320,8 +327,7 @@ function alexaColorTemperatureController(message, callback) {
         if (action.toLowerCase() === "decreasecolortemperature") {
           colorTemperatureDelta = 40;
         }
-        colorTemperature = currentValue + colorTemperatureDelta > 500 ? 500 : currentValue + colorTemperatureDelta;
-        colorTemperature = colorTemperature < 140 ? 140 : colorTemperature;
+        colorTemperature = clampMireds(currentValue + colorTemperatureDelta, haAction);
         var body = {
           "characteristics": [{
             "aid": haAction.aid,
@@ -337,8 +343,10 @@ function alexaColorTemperatureController(message, callback) {
       }.bind(this));
       break;
     case "setcolortemperature":
-      // No need to do anything
-      colorTemperature = _round(1000000 / message.directive.payload.colorTemperatureInKelvin);
+      var requestedMireds = _round(1000000 / message.directive.payload.colorTemperatureInKelvin);
+      colorTemperature = clampMireds(requestedMireds, haAction);
+      // Tell Alexa what the light was set to, if it couldn't do what was asked
+      var kelvin = colorTemperature === requestedMireds ? message.directive.payload.colorTemperatureInKelvin : _round(1000000 / colorTemperature);
       var body = {
         "characteristics": [{
           "aid": haAction.aid,
@@ -354,7 +362,7 @@ function alexaColorTemperatureController(message, callback) {
         } else {
           this.log(message.directive.header.namespace, action, haAction.deviceID, message.directive.endpoint.endpointId, (status ? status : ""));
         }
-        var response = alexaMessages.alexaResponse(message, status, err, message.directive.payload.colorTemperatureInKelvin);
+        var response = alexaMessages.alexaResponse(message, status, err, kelvin);
         callback(err, response);
       }.bind(this));
       break;
@@ -856,16 +864,21 @@ function alexaColorController(message, callback) {
       "aid": haAction.on.aid,
       "iid": haAction.on.iid,
       "value": 1
-    }, {
-      "aid": haAction.hue.aid,
-      "iid": haAction.hue.iid,
-      "value": message.directive.payload.color.hue
-    }, {
-      "aid": haAction.saturation.aid,
-      "iid": haAction.saturation.iid,
-      "value": message.directive.payload.color.saturation * 100
     }]
   };
+  const color = message.directive.payload.color;
+  const isWhite = color.saturation <= 0.05;
+  const whiteCookie = message.directive.endpoint.cookie["SetColorTemperature"];
+  if (isWhite && whiteCookie) {
+    // The light has real white LEDs, so use them
+    const white = JSON.parse(whiteCookie);
+    body.characteristics.push({ "aid": white.aid, "iid": white.iid, "value": clampMireds(NEUTRAL_WHITE, white) });
+  } else {
+    if (!isWhite) { // Setting a hue puts some lights back into color mode
+      body.characteristics.push({ "aid": haAction.hue.aid, "iid": haAction.hue.iid, "value": color.hue });
+    }
+    body.characteristics.push({ "aid": haAction.saturation.aid, "iid": haAction.saturation.iid, "value": isWhite ? 0 : color.saturation * 100 });
+  }
   debug("color HB command", body);
   homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
     if (err) {

@@ -217,9 +217,10 @@ function _getActions(description, context, devices) {
       break;
     case "Color Temperature": // Color Temperature
       reportState.push(messages.reportState("Alexa.ColorTemperatureController", context));
-      cookie["IncreaseColorTemperature"] = messages.cookie(context);
-      cookie["DecreaseColorTemperature"] = messages.cookie(context);
-      cookie["SetColorTemperature"] = messages.cookie(context);
+      // The light's own range, so a color temperature it can't do is set to the nearest one it can
+      ["IncreaseColorTemperature", "DecreaseColorTemperature", "SetColorTemperature"].forEach((action) => {
+        cookie[action] = JSON.stringify(Object.assign(JSON.parse(messages.cookie(context)), { "minValue": devices.minValue, "maxValue": devices.maxValue }));
+      });
       break;
     case "Target Position": // WindowCoverings Target Position
       // debug(devices);

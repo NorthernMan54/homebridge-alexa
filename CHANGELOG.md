@@ -20,6 +20,8 @@ All notable changes to this project will be documented in this file. This projec
 - Blinds now tell Alexa their real position changes. Before, a blind that closed was reported as open, and a blind stopped part way reported nothing, so routines triggered by a blind opening or closing didn't run correctly. A blind now counts as closed only when fully closed and as open at any other position, the same as when Alexa asks for its state. Nothing needs to be rediscovered.
 - Garage doors now report the right state when Alexa asks. Before, a closed door was reported as open, and an open door as closed. Ask Alexa to discover devices after upgrading to pick this up.
 - "Make the light cooler" and "make the light warmer" are no longer swapped.
+- Color temperatures now stay within the range each light supports. Before, asking for one outside it, such as "warm white" on some lights, could fail. Ask Alexa to discover devices after upgrading to pick this up.
+- "Set the light to white" now uses the white LEDs of a color light that has them, and no longer sends a hue, which put some lights back into color mode. Thanks to @pauleec for both light fixes.
 - A television input without an identifier no longer stops all devices from being discovered. That input is left out.
 - Heater-coolers, such as air conditioners, now use the right modes. Before, auto was shown as off, "off" set auto, "auto" failed, and a unit that was off was shown as heating or cooling. Setting heat, cool or auto now also turns the unit on.
 - Thermostats and heater-coolers now only offer Alexa the modes they support, for example no "cool" on a heat-only thermostat. Ask Alexa to discover devices after upgrading to pick up both changes.
