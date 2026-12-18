@@ -140,6 +140,13 @@ function _getActions(description, context, devices) {
         //  "4": "DETECTED",
         "template": "ContactSensor"
       };
+      if (description === "Current Position") {
+        // A blind is 0 when closed and anything above 0 is open, so every position sends a value, as ReportState does
+        const event = hapEvents[JSON.stringify({ "deviceID": context.deviceID, "aid": context.aid, "iid": context.liid })];
+        delete event["0"];
+        delete event["1"];
+        event.closedValue = 0;
+      }
       break;
     case "Target Door State": // TargetDoorState
       if (context.options.door) {
