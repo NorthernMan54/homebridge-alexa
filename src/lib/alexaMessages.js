@@ -639,7 +639,7 @@ function eventMessage(event, device) {
                   "properties": [{
                     "namespace": "Alexa.ContactSensor",
                     "name": "detectionState",
-                    "value": device[event.value.toString()],
+                    "value": device.closedValue === undefined ? device[event.value.toString()] : (event.value === device.closedValue ? "NOT_DETECTED" : "DETECTED"),
                     "timeOfSample": now.toISOString(),
                     "uncertaintyInMilliseconds": 500
                   }]
