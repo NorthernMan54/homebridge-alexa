@@ -4178,7 +4178,6 @@
             "thermostatModeOFF": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":11,\"value\":0}",
             "thermostatModeHEAT": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":11,\"value\":1}",
             "thermostatModeCOOL": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":11,\"value\":2}",
-            "thermostatModeAUTO": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":11,\"value\":3}",
             "targetSetpoint": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":13}",
             "upperSetpoint": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":15}",
             "lowerSetpoint": "{\"deviceID\":\"AC:22:3D:E3:CF:33\",\"aid\":2,\"iid\":16}",
@@ -4245,7 +4244,6 @@
                 "supportedModes": [
                   "HEAT",
                   "COOL",
-                  "AUTO",
                   "OFF"
                 ]
               }

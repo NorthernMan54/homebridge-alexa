@@ -238,7 +238,9 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.ThermostatController",
             "name": "thermostatMode",
-            "value": _getThermoMode(_getValue(element, hbResponse, i).value),
+            "value": element.activeIid === undefined
+              ? _getThermoMode(_getValue(element, hbResponse, i).value)
+              : _getHeaterCoolerMode(_getValue(element, hbResponse, i).value, _getHBValue({ aid: element.aid, iid: element.activeIid }, hbResponse).value),
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -408,10 +410,7 @@ function lookupCapabilities(capability, options, operations, devices) {
         // debug("Supp", ops);
         let supported = [];
         ops.forEach(function (key) {
-          if (key === "thermostatModeOFF" || key === "upperSetpoint" || key === "lowerSetpoint" || key === "targetSetpoint") {
-            if (key.substring(0, 14) === "thermostatMode") {
-              key = "thermostatMode";
-            }
+          if (key === "thermostatMode" || key === "upperSetpoint" || key === "lowerSetpoint" || key === "targetSetpoint") {
             supported.push({
               "name": key
             });
@@ -429,12 +428,7 @@ function lookupCapabilities(capability, options, operations, devices) {
           },
           "configuration": {
             "supportsScheduling": false,
-            "supportedModes": [
-              "HEAT",
-              "COOL",
-              "AUTO",
-              "OFF"
-            ]
+            "supportedModes": ["HEAT", "COOL", "AUTO", "OFF"].filter(mode => ops.includes("thermostatMode" + mode))
           }
         });
       }
@@ -1501,6 +1495,13 @@ function _lockState(state) {
     default:
       return "JAMMED";
   }
+}
+
+function _getHeaterCoolerMode(mode, active) {
+  // Characteristic.TargetHeaterCoolerState.AUTO = 0;
+  // Characteristic.TargetHeaterCoolerState.HEAT = 1;
+  // Characteristic.TargetHeaterCoolerState.COOL = 2;
+  return active ? ["AUTO", "HEAT", "COOL"][mode] : "OFF";
 }
 
 function _getThermoMode(mode) {
