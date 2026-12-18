@@ -33,6 +33,34 @@ describe('lib/alexaActions', () => {
       return fn();
     }
 
+    const log = () => Object.assign(jest.fn(), { error: jest.fn() });
+    const names = (list) => list.map(x => x.friendlyName);
+    const endpoints = [{ friendlyName: 'Lamp' }, { friendlyName: 'Desk Lamp' }, { friendlyName: 'Fan' }];
+
+    test.each([
+      ['allow', ['*Lamp', 'Fan'], ['Fan']],
+      ['deny', ['*Lamp', 'Fan'], ['Lamp', 'Desk Lamp']],
+      ['allow', ['(Lamp', 'Desk Lamp'], ['Desk Lamp']],
+    ])('%s with an invalid pattern logs it and uses the other entries', (deviceListHandling, deviceList, expected) => {
+      const { checkDeviceList } = loadCheckDeviceList();
+      const ctx = { deviceList, deviceListHandling, log: log() };
+      expect(names(checkDeviceList.call(ctx, endpoints))).toEqual(expected);
+      expect(ctx.log.error).toHaveBeenCalledTimes(1);
+      expect(ctx.log.error).toHaveBeenCalledWith(expect.stringContaining(`'${deviceList[0]}'`));
+    });
+
+    test('an invalid pattern still matches a device with exactly that name', () => {
+      const { checkDeviceList } = loadCheckDeviceList();
+      const ctx = { deviceList: ['Lamp (old'], deviceListHandling: 'allow', log: log() };
+      expect(names(checkDeviceList.call(ctx, [{ friendlyName: 'Lamp (old' }, { friendlyName: 'Fan' }]))).toEqual(['Lamp (old']);
+    });
+
+    test.each([['allow', []], ['deny', ['Lamp', 'Desk Lamp', 'Fan']]])('%s ignores a blank entry instead of matching every device', (deviceListHandling, expected) => {
+      const { checkDeviceList } = loadCheckDeviceList();
+      const ctx = { deviceList: ['', '  '], deviceListHandling, log: log() };
+      expect(names(checkDeviceList.call(ctx, endpoints))).toEqual(expected);
+    });
+
     test('returns same endpoints when deviceList not configured', () => {
       const { checkDeviceList } = loadCheckDeviceList();
       const ctx = {}; // no deviceList
