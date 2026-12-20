@@ -123,7 +123,7 @@ describe('Camera EndpointHealth state', () => {
 });
 
 describe('iOS 27 camera form', () => {
-  // UniFi Protect's Driveway as the HAP-NodeJS 2.4 beta publishes it: Multi-Tier RTP Stream Management, no RTP Stream Management
+  // A UniFi Protect camera as the HAP-NodeJS 2.4 beta publishes it: Multi-Tier RTP Stream Management, no RTP Stream Management
   const camera = require('../../../test/cameraModernForm.test.json');
   const discover = (cameras) => {
     const context = { routines: false, speakers: [], deviceListHandling: 'none', deviceList: [], cameras };

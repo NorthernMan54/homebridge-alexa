@@ -5,7 +5,7 @@ Status: experimental, behind the `cameras` option. Plugin side complete and test
 ## How it works
 
 ```
-Alexa ──InitiateSessionWithOffer──▶ Skill (Lambda) ──MQTT command──▶ homebridge-alexa
+Alexa ──InitiateSessionWithOffer──▶ Skill ──────MQTT command───────▶ homebridge-alexa
                                                                        │ HapCameraStream: Setup Endpoints,
                                                                        │ Selected RTP Stream Configuration (HAP, insecure mode)
                                                                        ▼
@@ -54,11 +54,7 @@ Not supported: two-way audio, PTZ (`RangeController`), snapshots, recordings, We
 
 ## Skill side: no changes needed
 
-Checked against `alexaAwsBackend`:
-
-* **Lambda** (`awsLambda/index.js`) forwards every payload-version-3 directive with an endpoint, whatever its namespace, so `Alexa.RTCSessionController` reaches the API server. It puts the original `messageId` back on the response, so the plugin's fresh `messageId` on events doesn't matter.
-* **API server** (`awsWebsite/app/api.js`) publishes the directive to `command/<user>/1` and returns whatever arrives on `response/<user>/1` with the same **`correlationToken`**, which the plugin copies. Its broker timeout is 6 s; the plugin answers within 5 s.
-* **Discovery** passes through unfiltered, so the `RTCSessionController` capability and `CAMERA` category reach Alexa.
+The live skill already passes camera directives, responses and discovery through.
 
 What the plugin sends back, for reference:
 
@@ -69,11 +65,9 @@ What the plugin sends back, for reference:
 | `SessionDisconnected` | `Alexa.RTCSessionController` / `SessionDisconnected` | `{ "sessionId": "..." }` |
 | any failure | `Alexa` / `ErrorResponse` | `{ "type": "ENDPOINT_UNREACHABLE" \| "ENDPOINT_BUSY" \| "INVALID_DIRECTIVE" \| "INVALID_VALUE" \| "INTERNAL_ERROR", "message": "..." }` |
 
-Watch for: the API server's per-user throttle (10 commands at once) and its 6 s broker timeout, which a slow camera plugin could hit before the plugin's own 5 s limit if MQTT is slow.
-
 ## Live test results
 
-First live run (Echo Show, live skill, plugin from `beta-0.11.0`, UniFi Protect cameras): Porch and Side Door showed live, answers in 308–407 ms, WebRTC connected about 1 s later, AAC-ELD audio converted to Opus, no dropped packets.
+First live run (Echo Show, live skill, plugin from `beta-0.11.0`, UniFi Protect cameras): two cameras showed live, answers in 308–407 ms, WebRTC connected about 1 s later, AAC-ELD audio converted to Opus, no dropped packets.
 
 Learned:
 
@@ -89,7 +83,7 @@ Learned:
 5. Repeat for: Fire TV; a camera with AAC-ELD audio (log shows `transcoder starting`); a doorbell press popping up the live view; two Echo Shows at once; a 5-minute view; Homebridge behind a strict NAT or mobile hotspot (may need `cameraIceServers` TURN).
 6. Record: time to picture, audio present, any `ErrorResponse` type.
 
-Likely first failures: Alexa's offered H.264 profile not matching ours (`profile-level-id=42e01f`, packetization-mode 1) — visible as a failed answer or no video; the API server's 6 s broker timeout; NAT without TURN.
+Likely first failures: Alexa's offered H.264 profile not matching ours (`profile-level-id=42e01f`, packetization-mode 1) — visible as a failed answer or no video; an answer that takes too long to reach Alexa; NAT without TURN.
 
 Local stand-in for all of this: `tools/camera-spike` (`node camera.js`, then `node alexa-sim.js`, `STUN=1` for public STUN, `AAC_ONLY=1` on the camera for AAC-ELD, `EXIT_AFTER=3` on the camera to play its Homebridge shutting down mid-stream, `FORCE_SIZE=2560x1440` on the camera to play a 1440p level 5.1 stream). `src/lib/camera/hostShutdown.test.js` runs both shutdown cases in CI: the camera's Homebridge stopping mid-view, and homebridge-alexa restarting mid-view. For the iOS 27 form: `cd tools/camera-modern && npm install && node camera.mjs`, then `node ../camera-spike/alexa-sim.js 127.0.0.1:51910`.
 
