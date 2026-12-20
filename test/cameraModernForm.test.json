@@ -5,20 +5,20 @@
    "host": "127.0.0.1",
    "port": 51826,
    "url": "http://127.0.0.1:51826",
-   "deviceID": "0E:72:52:1C:B3:0D",
+   "deviceID": "0E:00:00:00:00:01",
    "txt": {
     "c#": "39",
     "ff": "0",
-    "id": "0E:72:52:1C:B3:0D",
+    "id": "0E:00:00:00:00:01",
     "md": "homebridge",
     "pv": "1.1",
     "s#": "1",
     "sf": "0",
     "ci": "2",
-    "sh": "pziq1w=="
+    "sh": "AAAAAA=="
    }
   },
-  "deviceID": "0E:72:52:1C:B3:0D",
+  "deviceID": "0E:00:00:00:00:01",
   "accessories": {
    "accessories": [
     {
@@ -592,7 +592,7 @@
         {
          "type": "0000805B-0000-1000-8000-0026BB765291",
          "iid": 136,
-         "value": "Rt3HzsqESa+jSKwrNvdRrg==",
+         "value": "AAAAAAAAAAAAAAAAAAAAAA==",
          "perms": [
           "pr"
          ],
@@ -741,7 +741,7 @@
         {
          "type": "0000805B-0000-1000-8000-0026BB765291",
          "iid": 147,
-         "value": "Rt3HzsqESa+jSKwrNvdRrg==",
+         "value": "AAAAAAAAAAAAAAAAAAAAAA==",
          "perms": [
           "pr"
          ],
