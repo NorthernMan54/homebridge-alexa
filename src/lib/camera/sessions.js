@@ -19,7 +19,7 @@ class CameraSessions {
   /**
    * @param {object} options
    * @param {function(object): Promise<object>} options.createStream - camera cookie -> HapCameraStream
-   * @param {function(object): object} options.createBridge - { sessionId, stream, log } -> bridge
+   * @param {function(object): object} options.createBridge - { sessionId, stream, camera, log } -> bridge
    * @param {function} [options.log]
    */
   constructor({ createStream, createBridge, log = () => { }, answerTimeout = ANSWER_TIMEOUT, connectTimeout = CONNECT_TIMEOUT, disconnectGrace = DISCONNECT_GRACE, maxSessions = MAX_SESSIONS }) {
@@ -57,7 +57,7 @@ class CameraSessions {
           throw new CameraError('ENDPOINT_UNREACHABLE', 'Camera session ended');
         }
         session.stream = stream;
-        session.bridge = this.createBridge({ sessionId, stream, log: this.log });
+        session.bridge = this.createBridge({ sessionId, stream, camera, log: this.log });
         // Alexa doesn't send SessionConnected, so the WebRTC connection itself says when a session is up, and when it is gone.
         if (session.bridge.onConnectionState) {
           session.bridge.onConnectionState((state) => {

@@ -102,7 +102,7 @@ test('a live view ends cleanly when the camera\'s Homebridge shuts down mid-stre
   const sessions = new CameraSessions({
     log,
     createStream: async (camera) => createStream({ host: '127.0.0.1', port: host.port, pin: PIN, camera }),
-    createBridge: (context) => createBridge(Object.assign({ options: { hostOnly: true, mediaTimeout: 600 } }, context)),
+    createBridge: (context) => createBridge(Object.assign({ options: { mediaTimeout: 600 } }, context)),
   });
   const uncaught = [];
   const onUncaught = (err) => uncaught.push(err);
@@ -152,7 +152,7 @@ describeWithFfmpeg('homebridge-alexa restarting', () => {
   const sessions = new CameraSessions({
     log,
     createStream: async (camera) => createStream({ host: '127.0.0.1', port: host.port, pin: PIN, camera }),
-    createBridge: (context) => createBridge(Object.assign({ options: { hostOnly: true } }, context)),
+    createBridge: (context) => createBridge(context),
   });
   const alexa = alexaPeer();
   await alexa.pc.setLocalDescription(await alexa.pc.createOffer());

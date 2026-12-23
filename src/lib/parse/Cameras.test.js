@@ -142,6 +142,22 @@ describe('iOS 27 camera form', () => {
     ['setup', 'control', 'videoTiers', 'audioTiers', 'active'].forEach(key => expect(cookie[key]).toEqual(expect.any(Number)));
   });
 
+  test('the cookie says the camera can be talked to only when it has a speaker', () => {
+    const cookieOf = (devices) => {
+      const context = { routines: false, speakers: [], deviceListHandling: 'none', deviceList: [], cameras: true };
+      const endpoints = new Homebridges(devices, context).toAlexa(context, null).event.payload.endpoints;
+      return JSON.parse(endpoints.find(e => e.cookie.Camera).cookie.Camera);
+    };
+    expect(cookieOf(camera).speaker).toBeUndefined();
+    const talking = JSON.parse(JSON.stringify(camera));
+    const accessories = talking[0].accessories.accessories || talking[0].accessories;
+    accessories.find(a => a.services.some(s => s.type.startsWith('00008031'))).services.push({
+      type: '00000113-0000-1000-8000-0026BB765291', iid: 9000,
+      characteristics: [{ type: '0000011A-0000-1000-8000-0026BB765291', iid: 9001, value: 0, perms: ['pr', 'pw', 'ev'], format: 'bool', description: 'Mute' }]
+    });
+    expect(cookieOf(talking).speaker).toBe(true);
+  });
+
   test('with cameras off, camera side services are dropped', () => {
     expect(summary(discover(false))).toEqual([
       'Driveway MOTION_SENSOR Alexa.MotionSensor',

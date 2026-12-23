@@ -90,36 +90,8 @@
       "cameras": {
         "title": "<b>Cameras (experimental)</b>",
         "type": "boolean",
-        "description": "Expose HomeKit cameras to Alexa for live view on Echo Show and Fire TV. A doorbell with a camera becomes one video doorbell. Live view with one-way audio (AAC-ELD audio is converted to Opus with Homebridge's ffmpeg). Requires Node.js 22.12 or later.",
+        "description": "Expose HomeKit cameras to Alexa for live view on Echo Show and Fire TV. A doorbell with a camera becomes one video doorbell. Live view has the camera's audio (AAC-ELD audio is converted to Opus with Homebridge's ffmpeg), and you can talk through an iOS 27 camera that has a speaker. Requires Node.js 22.12 or later.",
         "placeholder": false
-      },
-      "cameraIceServers": {
-        "title": "Camera STUN / TURN servers",
-        "description": "Most people can leave this empty: a public Google STUN server is used. If live view fails to connect, add a TURN server, which relays the video. A TURN server needs a username and credential; a STUN server does not.",
-        "type": "array",
-        "condition": {
-          "functionBody": "return model.cameras === true;"
-        },
-        "items": {
-          "type": "object",
-          "properties": {
-            "urls": {
-              "title": "Server URL",
-              "type": "string",
-              "placeholder": "turn:turn.example.com:3478",
-              "description": "Starts with turn: or turns: for a TURN server, or stun: for a STUN server."
-            },
-            "username": {
-              "title": "Username (required for TURN)",
-              "type": "string"
-            },
-            "credential": {
-              "title": "Credential (required for TURN)",
-              "type": "string",
-              "description": "The password for the TURN server. It is saved in the Homebridge config file as plain text."
-            }
-          }
-        }
       },
       "mergeServiceName": {
         "title": "<b>Alternate device naming approach</b>",
@@ -311,26 +283,6 @@
         "routines",
         "alexaAlertSensors",
         "cameras",
-        {
-          "key": "cameraIceServers",
-          "type": "array",
-          "condition": {
-            "functionBody": "return model.cameras === true;"
-          },
-          "items": [
-            {
-              "type": "div",
-              "items": [
-                "cameraIceServers[].urls",
-                "cameraIceServers[].username",
-                {
-                  "key": "cameraIceServers[].credential",
-                  "type": "password"
-                }
-              ]
-            }
-          ]
-        },
         "deviceCleanup",
         "debug",
         "thermostatTurnOn",
