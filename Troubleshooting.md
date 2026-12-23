@@ -249,7 +249,7 @@ Each failed live view logs two lines naming the camera: what HAP-NodeJS or the n
 * `the camera took too long to start` ( `no SDP answer within 5000 ms` ) - the camera plugin took longer than Alexa allows to start.  Try again; check the camera plugin's own logs.
 * `streams H.264 level 5.1, above the level 4.1 Alexa can show; converting to 1280x720` - the camera ( or its plugin: UniFi Protect may serve its 2560x1440 channel whatever size is asked ) sends more than an Echo can decode, so the plugin converts it, using CPU on your Homebridge server.  Without this the live view loads and then says the camera isn't responding.
 * `Too many camera sessions` - at most 4 live views run at once.
-* No error, but the picture never starts - Alexa couldn't reach your Homebridge server through your router.  Add a TURN server under **Camera STUN / TURN servers** in Advanced Settings ( `cameraIceServers` ), for example one from your own coturn server or a hosted TURN service.
+* No error, but the picture never starts - Alexa couldn't reach your Homebridge server through your router.  Add a TURN server, with its username and credential, under **Camera STUN / TURN servers** in Optional Settings ( `cameraIceServers` ), for example one from your own coturn server or a hosted TURN service.
 
 ## Camera video lost on Linux (UDP receive buffer)
 
