@@ -18,14 +18,33 @@ const DECODE_TIMEOUT = 10000; // Alexa asking for keyframes nonstop this long: i
 const UNREACHABLE_HINT = 'Alexa couldn\'t reach this host over UDP: check your router allows outbound UDP, or add a TURN server (cameraIceServers)';
 const DEFAULT_ICE_SERVERS = [{ urls: 'stun:stun.l.google.com:19302' }];
 
+// The configured servers that can be used. The settings form may save an empty row, which means "not set".
+function usableIceServers(configured, warn) {
+  const servers = (Array.isArray(configured) ? configured : []).filter((server) => {
+    const urls = [].concat((server && server.urls) || []).filter((url) => typeof url === 'string' && url.trim());
+    if (!urls.length) {
+      return false;
+    }
+    if (!urls.every((url) => /^(stun|turn)s?:./i.test(url.trim()))) {
+      warn(`ignoring the camera server ${urls.join(', ')} (cameraIceServers): its URL must start with stun:, turn: or turns:`);
+      return false;
+    }
+    if (urls.some((url) => /^turns?:/i.test(url.trim())) && !(server.username && server.credential)) {
+      warn(`the TURN server ${urls.join(', ')} (cameraIceServers) has no username or credential, so it will probably refuse the connection`);
+    }
+    return true;
+  });
+  return servers.length ? servers : DEFAULT_ICE_SERVERS;
+}
+
 class AlexaBridge {
   constructor({ sessionId, stream, log = () => { }, options = {} }) {
-    // An empty list from the config UI means "not set". hostOnly (tests, a LAN-only setup) uses no servers at all.
-    const iceServers = options.hostOnly ? [] : (options.iceServers && options.iceServers.length ? options.iceServers : DEFAULT_ICE_SERVERS);
     const name = `${stream.name || 'Camera'} camera:`;
     // Homebridge's logger methods must be called on the logger
     const error = (...args) => (log.error ? log.error(...args) : log(...args));
     const warn = (...args) => (log.warn ? log.warn(...args) : log(...args));
+    // hostOnly (tests, a LAN-only setup) uses no servers at all
+    const iceServers = options.hostOnly ? [] : usableIceServers(options.iceServers, (message) => warn(name, message));
     this.sessionId = sessionId;
     this.log = log;
     this.name = name;

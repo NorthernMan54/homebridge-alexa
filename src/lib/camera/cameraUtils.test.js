@@ -125,6 +125,38 @@ describe('reporting', () => {
   });
 });
 
+describe('configured camera servers', () => {
+  const serversFor = (iceServers) => {
+    const { log, lines } = homebridgeLikeLogger();
+    return { servers: bridgeFor({ iceServers }, log).bridge.options.iceServers, lines };
+  };
+
+  test('an empty row from the settings form means "not set"', () => {
+    for (const iceServers of [undefined, [], [{}], [null], [{ urls: '' }], [{ urls: '  ', username: '' }]]) {
+      expect(serversFor(iceServers)).toEqual({ servers: DEFAULT_ICE_SERVERS, lines: [] });
+    }
+  });
+
+  test('keeps the usable servers beside an empty row', () => {
+    const turn = { urls: 'turn:turn.example.com:3478', username: 'me', credential: 'secret' };
+    expect(serversFor([{}, turn, { urls: 'stun:stun.example.com' }])).toEqual({ servers: [turn, { urls: 'stun:stun.example.com' }], lines: [] });
+  });
+
+  test('warns about a TURN server without its username or credential, without logging the credential', () => {
+    const { servers, lines } = serversFor([{ urls: 'turns:turn.example.com', credential: 'secret' }]);
+    expect(servers).toHaveLength(1);
+    expect(lines).toHaveLength(1);
+    expect(lines[0].join(' ')).toMatch(/^warn .*turns:turn\.example\.com.*no username or credential/);
+    expect(lines[0].join(' ')).not.toMatch('secret');
+  });
+
+  test('ignores a URL that isn\'t a STUN or TURN one, and says so', () => {
+    const { servers, lines } = serversFor([{ urls: 'turn.example.com:3478' }]);
+    expect(servers).toEqual(DEFAULT_ICE_SERVERS);
+    expect(lines[0].join(' ')).toMatch(/must start with stun:, turn: or turns:/);
+  });
+});
+
 describe('createStream', () => {
   const connection = { host: '10.0.0.2', port: 51826, pin: '031-45-154' };
 
