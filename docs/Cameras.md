@@ -25,7 +25,7 @@ Echo Show ◀═════════════════ WebRTC (DTLS-SR
 
 ### iOS 27 cameras
 
-HAP-NodeJS 2.4 lets a plugin publish a camera in the iOS 27 form (UniFi Protect does for its HEVC cameras): a Camera Multi-Tier RTP Stream Management service (`00008031`) instead of RTP Stream Management. The plugin supports both forms; the Camera cookie's `form: "tiers"` picks `TierCameraStream` (`src/lib/camera/tierStream.js`) over `HapCameraStream`.
+HAP-NodeJS 2.4 lets a plugin publish a camera in the iOS 27 form (UniFi Protect does for its HEVC cameras): a Camera Multi-Tier RTP Stream Management service (`00008031`) instead of RTP Stream Management. The plugin supports both forms; the Camera cookie's `form: "tiers"` picks `TierCameraStream` (from `@homebridge/camera-utils`) over `HapCameraStream`.
 
 | | Classic form | iOS 27 form |
 |---|---|---|
@@ -37,7 +37,7 @@ HAP-NodeJS 2.4 lets a plugin publish a camera in the iOS 27 form (UniFi Protect 
 | Keyframes | no way to ask | RTCP PLI, sent at start and for Alexa's PLIs |
 | Liveness | RTCP every second | same; the camera ends a stream after 25 s without RTCP |
 
-**Requires a HAP-NodeJS change.** 2.4 serves this service, and holds Setup Endpoints answers, only for pair-verified connections, so no insecure-mode client can stream. The proposed upstream change marks a connection that passed the insecure-mode PIN check and accepts it in `ConnectionSessions.serves()` and `Characteristic.answerTransientWrite()`; `tools/camera-modern/patch-insecure.js` applies the same change to a local 2.4.0-beta.2 test camera.
+**Needs HAP-NodeJS 2.4.0 or later** (Homebridge 2.6.0 ships it). Its early 2.4.0 betas served this service, and held Setup Endpoints answers, only for pair-verified connections, so no insecure-mode client could stream; the 2.4.0 release accepts them. `tools/camera-modern` still pins 2.4.0-beta.2, and `patch-insecure.js` there makes that beta accept them too.
 
 Converting HEVC costs CPU per live view. The first conversion probes for the platform's hardware H.264 encoder and uses it, falling back to libx264 if it's missing or later fails before producing a frame (`videoEncoderCandidates()`):
 
@@ -72,7 +72,7 @@ First live run (Echo Show, live skill, plugin from `beta-0.11.0`, UniFi Protect 
 Learned:
 
 * **Alexa doesn't send `SessionConnected`**; only `InitiateSessionWithOffer` and `SessionDisconnected`. Sessions now track the WebRTC connection instead.
-* **HAP-NodeJS 2.4 beta breaks every insecure-mode camera client.** Setup Endpoints is now a transient characteristic whose answer is held only for authenticated (paired) connections (`answerTransientWrite` in `Characteristic.ts`), so an insecure client always reads the default error (status 2). Cameras work on HAP-NodeJS 2.3.x. Needs an upstream fix before 2.4 ships.
+* **Early HAP-NodeJS 2.4.0 betas broke every insecure-mode camera client**: Setup Endpoints became a transient characteristic whose answer was held only for paired connections, so an insecure client always read the default error (status 2). Fixed in the 2.4.0 release: both camera forms stream from it to `tools/camera-spike/alexa-sim.js`, and the classic form also from 2.3.1.
 
 ## Live test runbook (test account)
 
