@@ -78,7 +78,7 @@ async function main() {
   const camera = await cameraIids();
   log('camera form:', camera.form || 'classic');
   const stream = createStream({ host: HOST, port: Number(PORT), pin: '031-45-154', camera: Object.assign({ name: 'Test' }, camera) });
-  const bridge = createBridge({ sessionId: 'sim', stream, log, options: { hostOnly: !process.env.STUN } });
+  const bridge = createBridge({ sessionId: 'sim', stream, log });
   bridge.onConnectionState((state) => state === 'stalled' && log('bridge: camera stopped streaming, view would be ended'));
   const tOffer = Date.now();
   const answer = await bridge.answer(offer);

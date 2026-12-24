@@ -27,7 +27,7 @@ jest.mock('@homebridge/camera-utils/webrtc', () => {
   return { WebRTCBridge, HapCameraStream, TierCameraStream, CameraError, tlv: {} };
 });
 
-const { createBridge, createStream, DEFAULT_ICE_SERVERS, UNREACHABLE_HINT } = require('./cameraUtils.js');
+const { createBridge, createStream, UNREACHABLE_HINT } = require('./cameraUtils.js');
 
 // Like Homebridge's logger, whose methods fail when called off the logger
 function homebridgeLikeLogger() {
@@ -42,10 +42,10 @@ function homebridgeLikeLogger() {
 const bridgeFor = (options, log = jest.fn()) => createBridge({ sessionId: 's1', stream: { name: 'Driveway' }, log, options });
 
 describe('createBridge options for camera-utils', () => {
-  test('defaults to Google\'s STUN server, binds to the default route, and watches for an Echo that can\'t decode', () => {
+  test('uses no STUN or TURN server, binds to the default route, and watches for an Echo that can\'t decode', () => {
     const { options } = bridgeFor({}).bridge;
+    expect(options.iceServers).toBeUndefined();
     expect(options).toMatchObject({
-      iceServers: DEFAULT_ICE_SERVERS,
       iceInterface: 'default-route',
       maxH264Level: 41,
       decodeTimeout: 10000,
@@ -53,14 +53,9 @@ describe('createBridge options for camera-utils', () => {
     });
   });
 
-  test('takes the ICE servers from the config, and treats an empty list as not set', () => {
-    const turn = [{ urls: 'turn:turn.example.com', username: 'u', credential: 'c' }];
-    expect(bridgeFor({ iceServers: turn }).bridge.options.iceServers).toEqual(turn);
-    expect(bridgeFor({ iceServers: [] }).bridge.options.iceServers).toEqual(DEFAULT_ICE_SERVERS);
-  });
-
-  test('hostOnly uses no ICE servers at all', () => {
-    expect(bridgeFor({ hostOnly: true, iceServers: DEFAULT_ICE_SERVERS }).bridge.options.iceServers).toEqual([]);
+  test('asks for talkback only for a camera with a speaker', () => {
+    expect(bridgeFor({ talkback: true }).bridge.options.talkback).toBe(true);
+    expect(bridgeFor({}).bridge.options.talkback).toBe(false);
   });
 
   test('passes the timeouts it is given', () => {
@@ -122,38 +117,6 @@ describe('reporting', () => {
 
   test('connected() resolves: Alexa doesn\'t always send SessionConnected, and the session manager calls it when it does', async () => {
     await expect(bridgeFor({}).connected()).resolves.toBeUndefined();
-  });
-});
-
-describe('configured camera servers', () => {
-  const serversFor = (iceServers) => {
-    const { log, lines } = homebridgeLikeLogger();
-    return { servers: bridgeFor({ iceServers }, log).bridge.options.iceServers, lines };
-  };
-
-  test('an empty row from the settings form means "not set"', () => {
-    for (const iceServers of [undefined, [], [{}], [null], [{ urls: '' }], [{ urls: '  ', username: '' }]]) {
-      expect(serversFor(iceServers)).toEqual({ servers: DEFAULT_ICE_SERVERS, lines: [] });
-    }
-  });
-
-  test('keeps the usable servers beside an empty row', () => {
-    const turn = { urls: 'turn:turn.example.com:3478', username: 'me', credential: 'secret' };
-    expect(serversFor([{}, turn, { urls: 'stun:stun.example.com' }])).toEqual({ servers: [turn, { urls: 'stun:stun.example.com' }], lines: [] });
-  });
-
-  test('warns about a TURN server without its username or credential, without logging the credential', () => {
-    const { servers, lines } = serversFor([{ urls: 'turns:turn.example.com', credential: 'secret' }]);
-    expect(servers).toHaveLength(1);
-    expect(lines).toHaveLength(1);
-    expect(lines[0].join(' ')).toMatch(/^warn .*turns:turn\.example\.com.*no username or credential/);
-    expect(lines[0].join(' ')).not.toMatch('secret');
-  });
-
-  test('ignores a URL that isn\'t a STUN or TURN one, and says so', () => {
-    const { servers, lines } = serversFor([{ urls: 'turn.example.com:3478' }]);
-    expect(servers).toEqual(DEFAULT_ICE_SERVERS);
-    expect(lines[0].join(' ')).toMatch(/must start with stun:, turn: or turns:/);
   });
 });
 

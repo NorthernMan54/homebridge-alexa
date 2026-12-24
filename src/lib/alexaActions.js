@@ -572,7 +572,7 @@ function getCameraSessions(options) {
     cameraSessions = new CameraSessions({
       log: options.log,
       createBridge: function (context) {
-        return cameraUtils.createBridge(Object.assign({ options: { iceServers: options.cameraIceServers } }, context));
+        return cameraUtils.createBridge(Object.assign({ options: { talkback: context.camera.speaker } }, context));
       },
       createStream: async function (camera) {
         const instance = homebridge.mdnsCache()[camera.deviceID];

@@ -14,6 +14,7 @@ const CAMERA_SIDE_SERVICES = [
   "00000129" // Data Stream Transport Management
 ];
 const MOTION_SENSOR = "00000085";
+const SPEAKER = "00000113";
 
 
 /*
@@ -78,6 +79,9 @@ function Accessory(devices, context) {
         }
     }
   }.bind(this));
+  if (this.camera && this.camera.camera.form === "tiers" && Object.values(this.services).some(service => service.type === SPEAKER)) {
+    this.camera.camera.speaker = true; // an iOS 27 camera that can be talked to
+  }
   if (this.camera || this.hasCameraStream) {
     // A camera's own controls would otherwise become Alexa devices sharing its name: its microphone as a speaker,
     // and its recording switch as a plug that "turn off" would flip. The camera endpoint is the device.

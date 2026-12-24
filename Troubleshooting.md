@@ -244,12 +244,12 @@ Each failed live view logs two lines naming the camera: what HAP-NodeJS or the n
   * `the camera's keyframes are lost before they reach homebridge-alexa: its ... KB UDP receive buffer is too small` - see [Camera video lost on Linux](#camera-video-lost-on-linux-udp-receive-buffer) below.
   * `the camera's video is reaching homebridge-alexa with gaps` - video is being lost between the camera's Homebridge and this one; check the network between them.
   * `the camera's video reached homebridge-alexa intact, but Alexa couldn't decode it` - the camera's video format, or the network path to Alexa.
-* `Alexa couldn't connect to this host`, `Alexa didn't connect within 30 s` or `the connection to Alexa failed mid-view` - the Echo couldn't reach your Homebridge server over UDP.  Check your router allows outbound UDP; if it does, add a TURN server under **Camera STUN / TURN servers** ( `cameraIceServers` ).
+* `Alexa couldn't connect to this host`, `Alexa didn't connect within 30 s` or `the connection to Alexa failed mid-view` - the Echo couldn't reach your Homebridge server over UDP.  Check that your router and firewall allow outbound UDP.
 * `the connection to Alexa dropped and didn't recover within 15 s` - the network between your Homebridge server and Alexa, or the Echo went offline.
 * `the camera took too long to start` ( `no SDP answer within 5000 ms` ) - the camera plugin took longer than Alexa allows to start.  Try again; check the camera plugin's own logs.
 * `streams H.264 level 5.1, above the level 4.1 Alexa can show; converting to 1280x720` - the camera ( or its plugin: UniFi Protect may serve its 2560x1440 channel whatever size is asked ) sends more than an Echo can decode, so the plugin converts it, using CPU on your Homebridge server.  Without this the live view loads and then says the camera isn't responding.
 * `Too many camera sessions` - at most 4 live views run at once.
-* No error, but the picture never starts - Alexa couldn't reach your Homebridge server through your router.  Add a TURN server, with its username and credential, under **Camera STUN / TURN servers** in Optional Settings ( `cameraIceServers` ), for example one from your own coturn server or a hosted TURN service.
+* No error, but the picture never starts - your Homebridge server couldn't connect to Alexa's servers.  Check that your router and firewall allow outbound UDP.
 
 ## Camera video lost on Linux (UDP receive buffer)
 
@@ -270,7 +270,7 @@ sudo sysctl --system
 
 ## Live view has no sound
 
-* Audio is one-way only; there is no talk back.
+* You can only talk through a camera in the iOS 27 form that has a speaker.  Alexa may show its mic button for other cameras too, but nothing is heard at the camera.
 * A camera that sends AAC-ELD audio needs ffmpeg to convert it.  `ffmpeg-for-homebridge` normally installs one, but npm 12 and later block its download unless install scripts are allowed.  Without it the plugin uses an `ffmpeg` on your PATH if it has libopus, and otherwise shows video without sound.  Reinstalling with `npm install-scripts approve ffmpeg-for-homebridge` ( or installing ffmpeg ) restores sound.
 
 ## Camera debug logs
