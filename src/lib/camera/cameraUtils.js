@@ -1,6 +1,6 @@
 // The one place homebridge-alexa loads @homebridge/camera-utils (an ES module, loaded with require()): the camera
 // streams and the WebRTC media bridge are shared with other Homebridge plugins. What is specific to Alexa lives here:
-// the ICE servers and interface, the H.264 level an Echo decodes, and how a view that stalled or failed is reported.
+// the network interface, the H.264 level an Echo decodes, and how a view that stalled or failed is reported.
 //
 //   camera --SRTP H.264--> UDP socket --decrypt--> werift track --DTLS-SRTP--> Alexa
 //
