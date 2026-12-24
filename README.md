@@ -349,7 +349,8 @@ Limits:
 
 * Node.js 22.12 or later.
 * Works with cameras from homebridge-camera-ffmpeg, homebridge-unifi-protect and other plugins using standard HomeKit cameras.  Cameras in the new iOS 27 format work too, but need more processing power and an updated HAP-NodeJS ( see [docs/Cameras.md](docs/Cameras.md) ).
-* Live view only: no talking back, no pan / tilt / zoom, no recordings or snapshots.  The Echo Show still shows a "Hold to Speak" button, which Alexa doesn't let us hide; pressing it does nothing.
+* Two-way audio ( experimental ): talk through a camera that has a speaker with the mic button in the Alexa app.  It needs a camera in the new iOS 27 format.  Talkback is typically available from doorbells, as most other cameras have no speaker, and the audio may lag.
+* No pan / tilt / zoom, no recordings or snapshots.  Alexa shows its talk button for every camera and doesn't let us hide it; for a camera without talkback, pressing it does nothing.
 * The picture runs a few seconds behind real time.
 * Your Homebridge server needs to reach the internet.  If live view never starts, see [Troubleshooting - Cameras](Troubleshooting.md#cameras).
 * Turning a camera's streaming off in the Home app also stops it on Alexa.
