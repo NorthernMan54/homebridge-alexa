@@ -17,6 +17,8 @@ gh-md-toc
 /test/hbConfig/backups
 /test/hbConfig/persist
 test/hbConfig/config.json
+test/hbConfig/homebridge-gsh-discovery.json
+test/hbConfig/homebridge-gsh-sync.json
 test/hbConfig/homebridge-alexa-discovery.json
 test/hbConfig/homebridge-alexa-endpoints.json
 test/discoveryResponse.noRoutines.test.result.json

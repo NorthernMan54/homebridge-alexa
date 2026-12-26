@@ -67,6 +67,8 @@ jobs:
         chmod a+x gh-md-toc
 
     - name: Create Table of Contents
+      env:
+        GH_TOC_TOKEN: ${{ secrets.GITHUB_TOKEN }} # gh-md-toc calls the GitHub API, which limits calls without a token
       run: |
         npm run-script document
         rm gh-md-toc
