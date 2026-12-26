@@ -36,6 +36,9 @@ function Service(devices, context) {
   this.info = context.info;
   this.characteristics = [];
   this.linked = devices.linked;
+  if (this.type === "000000BC") { // A Heater Cooler is turned off with Active, not with its mode
+    this.activeIid = devices.characteristics.find(element => element.type.substring(0, 8) === "000000B0")?.iid;
+  }
   this.name = context.name;
   var endpointReg = /[^\w|_|-|=|#|;|:|?|@|&]/g; // Invalid characters in endpointid
   this.endpointID = Buffer.from(this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + context.info.Name + "-" + this.serviceType).toString('base64').replace(endpointReg, '#');
@@ -43,8 +46,21 @@ function Service(devices, context) {
   // debug("First EP", this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + context.info.Name + "-" + this.serviceType);
 
   switch (this.serviceType.substring(0, 8)) {
+    case "00000110":      // Camera RTP Stream Management, only exposed when cameras are enabled
+      if (this.options.cameras) {
+        this.camera = cameraStream(devices.characteristics);
+      }
+      break;
+    case "00008031":      // Camera Multi-Tier RTP Stream Management (iOS 27 form)
+      if (this.options.cameras) {
+        this.camera = tierCameraStream(devices.characteristics);
+      }
+      break;
+    case "00000112":      // Microphone, not returned: its mute/volume switch is useless to Alexa
+    case "00000204":      // Camera Recording Management, not returned: "turn off" would stop camera recording
+    case "0000021A":      // Camera Operating Mode, not returned: camera settings are not Alexa devices
+    case "00000129":      // Data Stream Transport Management, not returned: camera plumbing, nothing to control
     case "00000111":      // Ignore camera services
-    case "00000110":
       break;
     default:
       // First pass to grab service names
@@ -76,6 +92,14 @@ function Service(devices, context) {
           this.endpointID = Buffer.from(this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + this.EPname + "-" + this.serviceType).toString('base64').replace(endpointReg, '#');
         }
       }.bind(this));
+      // A second service with the same bridge, manufacturer, name and type would get the same ID, and Alexa would drop it.
+      // The first keeps its ID, so existing devices don't change; later ones add the accessory and service ids.
+      if (context.endpointIDs) {
+        if (context.endpointIDs.has(this.endpointID)) {
+          this.endpointID = Buffer.from(this.id + "-" + context.homebridge + "-" + context.info.Manufacturer + "-" + (this.EPname || context.info.Name) + "-" + this.serviceType + "-" + this.aid + "-" + this.iid).toString('base64').replace(endpointReg, '#');
+        }
+        context.endpointIDs.add(this.endpointID);
+      }
       // second pass to grab service names
       devices.characteristics.forEach(function (element) {
         if (element.type.substring(0, 8) === '00000023' && element.description === "Name") {
@@ -193,6 +217,15 @@ Service.prototype.toAlexa = function (context) {
     }
   }
 
+  // A speaker with both Volume and Volume Selector: both want the AdjustVolume cookie, and the one listed last would win.
+  // Alexa.Speaker keeps AdjustVolume ( a percentage ), Alexa.StepSpeaker gets StepAdjustVolume ( up / down )
+  const volume = this.characteristics["Volume"]?.cookie?.AdjustVolume;
+  const selector = this.characteristics["Volume Selector"]?.cookie?.AdjustVolume;
+  if (volume && selector) {
+    cookie["AdjustVolume"] = volume;
+    cookie["StepAdjustVolume"] = selector;
+  }
+
   // Special devices that span mulitple getCharacteristics
   // debug("Service", this.service);
   try {
@@ -243,6 +276,23 @@ Service.prototype.toAlexa = function (context) {
           context.name = context.name + " " + this.service;
         }
         break;
+      case "Camera":
+        if (this.camera) {
+          cookie["Camera"] = JSON.stringify(Object.assign({
+            "name": context.name,
+            "deviceID": this.deviceID,
+            "aid": this.aid
+          }, this.camera));
+          capabilities = capabilities.concat(messages.lookupCapabilities("RTCSessionController", context.routines));
+          capabilities = capabilities.concat(messages.lookupCapabilities("EndpointHealth", context.routines));
+          reportState.push({
+            "interface": "Alexa.EndpointHealth",
+            "deviceID": this.deviceID,
+            "aid": this.aid,
+            "iid": this.camera.active || this.camera.status
+          });
+        }
+        break;
       case "Input Source":
         // debug("Input Source", this.characteristics);
         cookie[normalizeInput(this.characteristics["Configured Name"].value)] = messages.cookieV(this.characteristics["Identifier"].value, context);
@@ -278,6 +328,62 @@ Service.prototype.toAlexa = function (context) {
     return ("Input");
   }
 };
+
+/*
+ * The iids a HAP controller needs to start a camera stream. Undefined unless the service
+ * carries both Setup Endpoints and Selected RTP Stream Configuration.
+ */
+function cameraStream(characteristics) {
+  var iids = {};
+  characteristics.forEach(function (element) {
+    switch (element.type.substring(0, 8)) {
+      case "00000117": // Selected RTP Stream Configuration
+        iids.selected = element.iid;
+        break;
+      case "00000118": // Setup Endpoints
+        iids.setup = element.iid;
+        break;
+      case "00000120": // Streaming Status
+        iids.status = element.iid;
+        break;
+      case "000000B0": // Active
+        iids.active = element.iid;
+        break;
+      case "00000115": // Supported Audio Stream Configuration
+        iids.audio = element.iid;
+        break;
+    }
+  });
+  return (iids.selected && iids.setup ? iids : undefined);
+}
+
+/*
+ * The iids a HAP controller needs to stream from an iOS 27 camera. Undefined unless the service carries Setup
+ * Endpoints, RTP Streaming Control and both tier lists.
+ */
+function tierCameraStream(characteristics) {
+  var iids = { form: "tiers" };
+  characteristics.forEach(function (element) {
+    switch (element.type.substring(0, 8)) {
+      case "00000118": // Setup Endpoints
+        iids.setup = element.iid;
+        break;
+      case "00008045": // RTP Streaming Control
+        iids.control = element.iid;
+        break;
+      case "00008043": // Supported Video Stream Tiers
+        iids.videoTiers = element.iid;
+        break;
+      case "00008044": // Supported Audio Stream Tiers
+        iids.audioTiers = element.iid;
+        break;
+      case "00008041": // Streaming Enabled
+        iids.active = element.iid;
+        break;
+    }
+  });
+  return (iids.setup && iids.control && iids.videoTiers && iids.audioTiers ? iids : undefined);
+}
 
 function normalizeInput(input) {
   var response = input;

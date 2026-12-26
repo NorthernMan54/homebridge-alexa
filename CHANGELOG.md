@@ -2,6 +2,46 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/).
 
+## 0.11.0 (2026-12-27)
+
+## [Version 0.11.0](https://github.com/northernman54/homebridge-alexa/compare/0.10.0...0.11.0)
+
+#### New Features
+
+- **Cameras and video doorbells (experimental)** – A new setting, `cameras`, shows HomeKit cameras live on an Echo Show or Fire TV ("Alexa, show the Driveway camera"). Each camera becomes one Alexa camera, and a doorbell with a camera becomes one video doorbell that keeps its existing Alexa device, so doorbell routines keep working. The camera's microphone, speaker, recording controls and motion sensor are no longer published as separate devices ( a motion sensor with a name of its own still is, and so are all of them with `cameras` off ), so Alexa routines that use a camera's motion sensor stop working when `cameras` is on, and each camera reports whether it can stream (`Alexa.EndpointHealth`). Cameras published in the new iOS 27 form are supported, their HEVC video converted to H.264 with Homebridge's ffmpeg (needs HAP-NodeJS 2.4.0 or later, which Homebridge 2.6.0 includes). Video is passed through untouched over WebRTC. The camera's audio is included: Opus is passed through, and AAC-ELD is converted to Opus with Homebridge's ffmpeg. Live views use only the network interface toward the internet, so Docker bridges and VPN interfaces aren't offered to Alexa. On Linux, a live view asks for a larger UDP receive buffer so keyframes from a camera on the same host aren't dropped, and one Alexa can't decode ends with the reason ( see Troubleshooting ).
+
+- **Two-way audio (experimental)** – With `cameras` on, you can talk through a camera that has a speaker from the Alexa app's mic button. It needs a camera in the iOS 27 form, such as a UniFi Protect doorbell. Talkback is typically available from doorbells, as most other cameras have no speaker, and the audio may lag. Ask Alexa to discover devices after upgrading to pick this up.
+
+- **`deviceCleanup` now also removes unknown devices** – With `deviceCleanup` on, each request from Alexa is checked against the devices discovered from Homebridge. A request for a device Homebridge no longer has is rejected and the device is removed from Alexa, so a stale cached device can't control the wrong thing. A device is only removed once it has been missing from three refreshes in a row, about 30 minutes or more with the default `refresh`, so a bridge that is restarting or slow to answer keeps its devices. A device Homebridge still publishes is no longer removed for not responding.
+
+#### Fixes
+
+- Fixed `combine` for devices on two different Homebridge bridges: Alexa now gets the state of both bridges, not just the first one's.
+- Two accessories on the same bridge with the same name, manufacturer and type (for example two lamps both called "Lamp") are now both discovered. Before, the second was dropped. The first keeps its existing Alexa device; the second is new, so ask Alexa to discover devices again to see it.
+- A camera's microphone, recording switch, operating mode and data stream services are no longer published to Alexa, even with `cameras` off. Before, the recording switch showed up as a plug named after the camera, and "turn off" would stop recording. A camera's speaker is also dropped with `cameras` off; speakers on other accessories are unchanged.
+- Fixed a crash when a device or its Homebridge can't be reached during a relative change, such as "brighten the lamp" or "make the light warmer". Alexa is now told the device isn't responding, and nothing is sent to the device.
+- Fixed a crash when a Homebridge instance or child bridge disconnects before its events are registered, for example while it restarts (#842). Fixed in `hap-node-client` 0.2.10.
+- Blinds now tell Alexa their real position changes. Before, a blind that closed was reported as open, and a blind stopped part way reported nothing, so routines triggered by a blind opening or closing didn't run correctly. A blind now counts as closed only when fully closed and as open at any other position, the same as when Alexa asks for its state. Nothing needs to be rediscovered.
+- Garage doors now report the right state when Alexa asks. Before, a closed door was reported as open, and an open door as closed. Ask Alexa to discover devices after upgrading to pick this up.
+- "Make the light cooler" and "make the light warmer" are no longer swapped.
+- Color temperatures now stay within the range each light supports. Before, asking for one outside it, such as "warm white" on some lights, could fail. Ask Alexa to discover devices after upgrading to pick this up.
+- "Set the light to white" now uses the white LEDs of a color light that has them, and no longer sends a hue, which put some lights back into color mode. Thanks to @pauleec for both light fixes.
+- A television input without an identifier no longer stops all devices from being discovered. That input is left out.
+- Heater-coolers, such as air conditioners, now use the right modes. Before, auto was shown as off, "off" set auto, "auto" failed, and a unit that was off was shown as heating or cooling. Setting heat, cool or auto now also turns the unit on.
+- Thermostats and heater-coolers now only offer Alexa the modes they support, for example no "cool" on a heat-only thermostat. Ask Alexa to discover devices after upgrading to pick up both changes.
+- A `deviceList` entry that isn't a valid regular expression, such as `*Lamp`, no longer stops discovery. It's logged and only matches a device with exactly that name. A blank entry now matches nothing; before, it matched every device.
+- A `combine` entry without `into` or `from` no longer stops discovery. It's logged and skipped. `from` can also be a single name.
+- If `combine.into` names no device, the `from` devices are now kept instead of disappearing from Alexa. Names that match no device are logged as errors instead of only in debug mode.
+- Cleanup log messages now name the request and show the decoded device name, and say why the device is being removed.
+- On a television whose speaker has both Volume and Volume Selector, "volume up" and "volume down" no longer set the volume to 0, and "turn it up by 10" now changes the volume. Ask Alexa to discover devices after upgrading to pick this up.
+- "Rewind" now works on televisions that support it. Before, it was offered to Alexa but always failed. A television that can't rewind no longer offers it. Ask Alexa to discover devices after upgrading to pick this up.
+
+#### Changes
+
+- **Node.js 22.12 or later is now required.**
+- New dependencies: `werift` (WebRTC) and `ffmpeg-for-homebridge`.
+- Node.js 20 is dropped from the CI test matrix.
+
 ## 0.10.0 (2026-10-23)
 
 ## [Version 0.10.0](https://github.com/northernman54/homebridge-alexa/compare/0.9.3...0.10.0)

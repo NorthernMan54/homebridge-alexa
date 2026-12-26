@@ -3,11 +3,22 @@ var Homebridges = require('./parse/Homebridges.js').Homebridges;
 var alexaMessages = require('./alexaMessages.js');
 var messages = require('./parse/messages');
 var debug = require('debug')('alexaActions');
+var debugCamera = require('debug')('alexa:camera:form');
+var debugMessages = require('debug')('alexa:camera:messages');
 var alexaLocal = require('./alexaLocal.js');
+var CameraSessions = require('./camera/sessions.js').CameraSessions;
+var cameraUtils = require('./camera/cameraUtils.js');
+var CameraError = cameraUtils.CameraError;
 const process = require('process');
+const { Buffer } = require('buffer');
+
+const NEUTRAL_WHITE = 250; // mireds, 4000K
 
 var homebridge;
 var hbDevices;
+const CLEANUP_REFRESHES = 3; // deviceCleanup only removes a device missing from this many refreshes in a row
+var recentEndpointIds = []; // endpointIds from each of the last CLEANUP_REFRESHES refreshes, newest last
+var cameraSessions;
 
 module.exports = {
   alexaDiscovery: alexaDiscovery,
@@ -28,8 +39,11 @@ module.exports = {
   alexaInputController: alexaInputController,
   alexaRangeController: alexaRangeController,
   alexaModeController: alexaModeController,
+  alexaRTCSessionController: alexaRTCSessionController,
   destroy: destroy,
-  setHomebridge: setHomebridge
+  shutdownCameras: shutdownCameras,
+  setHomebridge: setHomebridge,
+  validateEndpoint: validateEndpoint
 };
 
 function hapDiscovery(options) {
@@ -53,7 +67,15 @@ function hapDiscovery(options) {
 
 // Used for testing
 
+// Ends every live view. Each view's converters are killed before this returns; ending the HAP streams completes after.
+function shutdownCameras() {
+  return cameraSessions ? cameraSessions.endAll() : Promise.resolve();
+}
+
 function destroy() {
+  if (cameraSessions) {
+    cameraSessions.endAll();
+  }
   homebridge.destroy();
 }
 
@@ -114,12 +136,16 @@ function alexaDiscovery(message, callback) {
 
     hbDevices = new Homebridges(endPoints, this);
     response = hbDevices.toAlexa(this, message);
+    response.event.payload.endpoints.filter(endpoint => endpoint.cookie && endpoint.cookie.Camera).forEach(function (endpoint) {
+      debugCamera("%s camera: %s", endpoint.friendlyName, cameraFormName(JSON.parse(endpoint.cookie.Camera)));
+    });
 
     // debug("RESPONSE", JSON.stringify(response, null, 2));
 
     response.event.payload.endpoints = checkDeviceList.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeLargeCookieEndpoints.call(this, response.event.payload.endpoints);
     response.event.payload.endpoints = removeDuplicateEndpoints.call(this, response.event.payload.endpoints);
+    recordDiscovery(response.event.payload.endpoints, !message);
 
     var deleteSeen = [];
 
@@ -134,7 +160,11 @@ function alexaDiscovery(message, callback) {
     }
 
     if (response && response.event.payload.endpoints.length < 1) {
-      this.log.error("ERROR: HAP Discovery failed, please review config");
+      if (process.uptime() > 600) {
+        this.log.error("ERROR: HAP Discovery failed, please review config");
+      } else {
+        debug("alexaDiscovery - startup pass found no devices, refresh will retry");
+      }
     } else {
       if (process.uptime() > 600) { // Only use console during startup
         debug("alexaDiscovery - returned %s devices", response.event.payload.endpoints.length);
@@ -198,6 +228,9 @@ function removeDuplicateEndpoints(endpoints) {
 function checkDeviceList(endpoints) {
   if (this.deviceList && this.deviceList.length > 0 && ['allow', 'deny'].includes(this.deviceListHandling)) {
     this.log(`INFO: DeviceList - The following devices are ${this.deviceListHandling} =>`, this.deviceList);
+    invalidDevicePatterns(this.deviceList).forEach((pattern) => {
+      this.log.error(`ERROR: deviceList entry '${pattern}' is not a valid regular expression, so it only matches a device with exactly that name. To match names ending in a word, use '.*Lamp' rather than '*Lamp'.`);
+    });
     var response = [];
     endpoints.forEach((endpoint) => {
       if (this.deviceListHandling === "allow") {
@@ -220,11 +253,49 @@ function checkDeviceList(endpoints) {
   }
 }
 
+// An entry matches a device with exactly that name, or as a regular expression. A blank entry matches nothing
 function verifyDeviceInList(deviceList, deviceName) {
-  for (let i = 0, len = deviceList.length; i < len; i++) {
-    if (deviceName === deviceList[i] || deviceName.match(new RegExp(deviceList[i]))) return true;
-  }
-  return false;
+  return deviceList.some(function (pattern) {
+    if (typeof pattern !== 'string' || !pattern.trim()) return false;
+    if (deviceName === pattern) return true;
+    try {
+      return new RegExp(pattern).test(deviceName);
+    } catch {
+      return false; // Not a valid regular expression, so only the exact name matches
+    }
+  });
+}
+
+function invalidDevicePatterns(deviceList) {
+  return deviceList.filter(function (pattern) {
+    try {
+      new RegExp(pattern);
+      return false;
+    } catch {
+      return true;
+    }
+  });
+}
+
+/**
+ * getCurrentValue - Read the current value of a characteristic, for directives that adjust it
+ *
+ * @param  {object} haAction   deviceID, aid and iid of the characteristic
+ * @param  {function} callback function(err, value), err is set if Homebridge can't be reached or the device returned no value
+ */
+function getCurrentValue(haAction, callback) {
+  homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
+    const characteristic = status?.characteristics?.[0];
+    if (!err && typeof characteristic?.value !== 'number') {
+      err = new Error('Homebridge Error: ' + (characteristic?.status || 'no value returned'));
+    }
+    callback(err, characteristic?.value);
+  });
+}
+
+// Keeps a color temperature, in mireds, within the light's range. Devices discovered before 0.11.0 have no range in their cookie
+function clampMireds(mireds, haAction) {
+  return Math.min(Math.max(mireds, haAction.minValue ?? 140), haAction.maxValue ?? 500);
 }
 
 function alexaColorTemperatureController(message, callback) {
@@ -245,15 +316,19 @@ function alexaColorTemperatureController(message, callback) {
     case "increasecolortemperature":
       // This characteristic describes color temperature which is represented in the reciprocal megakelvin (MK-1) or mirek scale. MK = 1,000,000 / K where MK is the desired mirek value and K is temperature in Kelvins.
 
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("ColorTemperatureController-get", action, haAction.deviceID, status, err);
-
-        var colorTemperatureDelta = 40;
-        if (action.toLowerCase() === "decreasecolortemperature") {
-          colorTemperatureDelta = -40;
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("ColorTemperatureController-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
         }
-        colorTemperature = status.characteristics[0].value + colorTemperatureDelta > 500 ? 500 : status.characteristics[0].value + colorTemperatureDelta;
-        colorTemperature = colorTemperature < 140 ? 140 : colorTemperature;
+
+        // Alexa's increase means cooler, which is a lower mired value
+        var colorTemperatureDelta = -40;
+        if (action.toLowerCase() === "decreasecolortemperature") {
+          colorTemperatureDelta = 40;
+        }
+        colorTemperature = clampMireds(currentValue + colorTemperatureDelta, haAction);
         var body = {
           "characteristics": [{
             "aid": haAction.aid,
@@ -269,8 +344,10 @@ function alexaColorTemperatureController(message, callback) {
       }.bind(this));
       break;
     case "setcolortemperature":
-      // No need to do anything
-      colorTemperature = _round(1000000 / message.directive.payload.colorTemperatureInKelvin);
+      var requestedMireds = _round(1000000 / message.directive.payload.colorTemperatureInKelvin);
+      colorTemperature = clampMireds(requestedMireds, haAction);
+      // Tell Alexa what the light was set to, if it couldn't do what was asked
+      var kelvin = colorTemperature === requestedMireds ? message.directive.payload.colorTemperatureInKelvin : _round(1000000 / colorTemperature);
       var body = {
         "characteristics": [{
           "aid": haAction.aid,
@@ -286,7 +363,7 @@ function alexaColorTemperatureController(message, callback) {
         } else {
           this.log(message.directive.header.namespace, action, haAction.deviceID, message.directive.endpoint.endpointId, (status ? status : ""));
         }
-        var response = alexaMessages.alexaResponse(message, status, err, message.directive.payload.colorTemperatureInKelvin);
+        var response = alexaMessages.alexaResponse(message, status, err, kelvin);
         callback(err, response);
       }.bind(this));
       break;
@@ -466,6 +543,105 @@ function alexaLockController(message, callback) {
   }.bind(this));
 }
 
+// A camera message for the debug log: its header and payload, with any SDP (offer or answer) written out line by line
+// so the ICE candidates (addresses, ports, types) can be read.
+function describeCameraMessage(header, payload) {
+  const sdp = payload && (payload.offer || payload.answer);
+  const rest = Object.assign({}, payload);
+  delete rest.offer;
+  delete rest.answer;
+  const lines = [
+    "  header: " + JSON.stringify({ namespace: header.namespace, name: header.name, correlationToken: header.correlationToken }),
+    "  payload: " + JSON.stringify(rest),
+  ];
+  if (sdp && typeof sdp.value === "string") {
+    lines.push("  " + (payload.offer ? "offer" : "answer") + " SDP:");
+    sdp.value.split(/\r?\n/).filter(Boolean).forEach(line => lines.push("    " + line));
+  }
+  return "\n" + lines.join("\n");
+}
+
+function cameraFormName(camera) {
+  return camera.form === "tiers"
+    ? "iOS 27 form (Multi-Tier RTP Stream Management): HEVC converted to H.264"
+    : "classic form (RTP Stream Management): H.264 passed through";
+}
+
+function getCameraSessions(options) {
+  if (!cameraSessions) {
+    cameraSessions = new CameraSessions({
+      log: options.log,
+      createBridge: function (context) {
+        return cameraUtils.createBridge(Object.assign({ options: { talkback: context.camera.speaker } }, context));
+      },
+      createStream: async function (camera) {
+        const instance = homebridge.mdnsCache()[camera.deviceID];
+        if (!instance) {
+          throw new CameraError('ENDPOINT_UNREACHABLE', 'can\'t reach the camera\'s Homebridge: it may be stopped, or not running in insecure mode (-I)',
+            'Homebridge ' + camera.deviceID + ' is not in the discovered instances');
+        }
+        return cameraUtils.createStream({ host: instance.host, port: instance.port, pin: options.pin, camera: camera }); // iOS 27 form, or classic
+      }
+    });
+  }
+  return cameraSessions;
+}
+
+function alexaRTCSessionController(message, callback) {
+  const action = message.directive.header.name;
+  const endpointId = message.directive.endpoint.endpointId;
+  const payload = message.directive.payload || {};
+  const sessions = getCameraSessions(this);
+  var camera, work, eventName;
+  try {
+    camera = JSON.parse(message.directive.endpoint.cookie["Camera"]);
+  } catch (e) {
+    this.log.error("alexaRTCSessionController missing camera cookie", endpointId, e.message);
+    callback(e, alexaMessages.alexaErrorResponse(message, "INVALID_VALUE", "Endpoint is not a camera"));
+    return;
+  }
+  switch (action) {
+    case "InitiateSessionWithOffer":
+      eventName = "AnswerGeneratedForSession";
+      if (!payload.offer || payload.offer.format !== "SDP") {
+        work = Promise.reject(new CameraError("INVALID_DIRECTIVE", "Offer must be SDP"));
+      } else {
+        work = sessions.initiate({ sessionId: payload.sessionId, endpointId: endpointId, camera: camera, offer: payload.offer.value })
+          .then(answer => ({ "answer": { "format": "SDP", "value": answer } }));
+      }
+      break;
+    case "SessionConnected":
+      eventName = "SessionConnected";
+      work = sessions.connected(payload.sessionId).then(() => ({ "sessionId": payload.sessionId }));
+      break;
+    case "SessionDisconnected":
+      eventName = "SessionDisconnected";
+      work = sessions.end(payload.sessionId).then(() => ({ "sessionId": payload.sessionId }));
+      break;
+    default:
+      work = Promise.reject(new CameraError("INVALID_DIRECTIVE", "Unsupported directive " + action));
+  }
+  // Cookies from before the camera name was added name the camera by its Homebridge and accessory instead
+  const cameraName = (camera.name || camera.deviceID + " accessory " + camera.aid) + " camera";
+  debugCamera("%s: %s, %s", cameraName, action, cameraFormName(camera));
+  debugMessages("%s: %s from Alexa%s", cameraName, action, describeCameraMessage(message.directive.header, payload));
+  work.then(function (response) {
+    this.log(cameraName + ":", action);
+    const reply = alexaMessages.alexaEventResponse(message, "Alexa.RTCSessionController", eventName, response);
+    debugMessages("%s: %s to Alexa%s", cameraName, eventName, describeCameraMessage(reply.event.header, reply.event.payload));
+    callback(null, reply);
+  }.bind(this), function (err) {
+    // What HAP-NodeJS or the network said first, then what we make of it
+    this.log.error(cameraName + ":", action, "failed:", err.raw || err.message);
+    if (err.raw) {
+      this.log.error(cameraName + ":", err.message);
+    }
+    const reply = alexaMessages.alexaErrorResponse(message, err.type || "ENDPOINT_UNREACHABLE", err.message);
+    debugMessages("%s: ErrorResponse to Alexa%s", cameraName, describeCameraMessage(reply.event.header, reply.event.payload));
+    callback(err, reply);
+  }.bind(this));
+}
+
 function alexaChannelController(message, callback) {
   // debug("Directive", JSON.stringify(message));
   /* = Version 1.0
@@ -562,6 +738,13 @@ async function alexaThermostatController(message, callback) {
           "value": haAction.value
         }]
       };
+      if (haAction.activeIid !== undefined) { // A Heater Cooler also needs to be turned on
+        body.characteristics.unshift({
+          "aid": haAction.aid,
+          "iid": haAction.activeIid,
+          "value": 1
+        });
+      }
       homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
         this.log("SetThermostatMode", mode, haAction.deviceID, status, err);
         var response = alexaMessages.alexaResponse(message, status, err);
@@ -682,16 +865,21 @@ function alexaColorController(message, callback) {
       "aid": haAction.on.aid,
       "iid": haAction.on.iid,
       "value": 1
-    }, {
-      "aid": haAction.hue.aid,
-      "iid": haAction.hue.iid,
-      "value": message.directive.payload.color.hue
-    }, {
-      "aid": haAction.saturation.aid,
-      "iid": haAction.saturation.iid,
-      "value": message.directive.payload.color.saturation * 100
     }]
   };
+  const color = message.directive.payload.color;
+  const isWhite = color.saturation <= 0.05;
+  const whiteCookie = message.directive.endpoint.cookie["SetColorTemperature"];
+  if (isWhite && whiteCookie) {
+    // The light has real white LEDs, so use them
+    const white = JSON.parse(whiteCookie);
+    body.characteristics.push({ "aid": white.aid, "iid": white.iid, "value": clampMireds(NEUTRAL_WHITE, white) });
+  } else {
+    if (!isWhite) { // Setting a hue puts some lights back into color mode
+      body.characteristics.push({ "aid": haAction.hue.aid, "iid": haAction.hue.iid, "value": color.hue });
+    }
+    body.characteristics.push({ "aid": haAction.saturation.aid, "iid": haAction.saturation.iid, "value": isWhite ? 0 : color.saturation * 100 });
+  }
   debug("color HB command", body);
   homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
     if (err) {
@@ -723,11 +911,15 @@ function alexaRangeController(message, callback) {
   switch (action.toLowerCase()) {
     case "adjustrangevalue":
       // Need to get current value prior to dimming
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("RangeController-get", action, haAction.deviceID, status, err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("RangeController-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
+        }
 
         var rangeValueDelta = message.directive.payload.rangeValueDelta;
-        rangeLevel = status.characteristics[0].value + rangeValueDelta > 100 ? 100 : status.characteristics[0].value + rangeValueDelta;
+        rangeLevel = currentValue + rangeValueDelta > 100 ? 100 : currentValue + rangeValueDelta;
         rangeLevel = rangeLevel < 0 ? 0 : rangeLevel;
         rangeLevel = (rangeLevel >= 0 && rangeLevel <= 100) ? rangeLevel : 0;
         var body = {
@@ -797,11 +989,15 @@ function alexaPowerLevelController(message, callback) {
   switch (action.toLowerCase()) {
     case "adjustpowerlevel":
       // Need to get current value prior to dimming
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("PowerLevelController-get", action, haAction.deviceID, status, err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("PowerLevelController-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
+        }
 
         var powerLevelDelta = message.directive.payload.powerLevelDelta;
-        powerLevel = status.characteristics[0].value + powerLevelDelta > 100 ? 100 : status.characteristics[0].value + powerLevelDelta;
+        powerLevel = currentValue + powerLevelDelta > 100 ? 100 : currentValue + powerLevelDelta;
         powerLevel = powerLevel < 0 ? 0 : powerLevel;
         var body = {
           "characteristics": [{
@@ -867,29 +1063,28 @@ function alexaSpeaker(message, callback) {
   switch (action.toLowerCase()) {
     case "adjustvolume":
       // Need to get current value prior to dimming
-      homebridge.HAPstatusByDeviceID(haAction.deviceID, "?id=" + haAction.aid + "." + haAction.iid, function (err, status) {
-        this.log("Speaker-get", action, haAction.deviceID, status, err);
-
-        if (!err) {
-          var volumeDelta = message.directive.payload.volume;
-          volume = status.characteristics[0].value + volumeDelta > 100 ? 100 : status.characteristics[0].value + volumeDelta;
-          volume = volume < 0 ? 0 : volume;
-          var body = {
-            "characteristics": [{
-              "aid": haAction.aid,
-              "iid": haAction.iid,
-              "value": volume
-            }]
-          };
-          homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
-            this.log("Speaker-set", action, haAction.deviceID, status, body, err);
-            var response = alexaMessages.alexaResponse(message, status, err, volume);
-            callback(err, response);
-            return;
-          }.bind(this));
-        } else {
-          callback(err);
+      getCurrentValue(haAction, function (err, currentValue) {
+        this.log("Speaker-get", action, haAction.deviceID, currentValue, err);
+        if (err) {
+          callback(err, alexaMessages.alexaResponse(message, "", err));
+          return;
         }
+
+        var volumeDelta = message.directive.payload.volume;
+        volume = currentValue + volumeDelta > 100 ? 100 : currentValue + volumeDelta;
+        volume = volume < 0 ? 0 : volume;
+        var body = {
+          "characteristics": [{
+            "aid": haAction.aid,
+            "iid": haAction.iid,
+            "value": volume
+          }]
+        };
+        homebridge.HAPcontrolByDeviceID(haAction.deviceID, JSON.stringify(body), function (err, status) {
+          this.log("Speaker-set", action, haAction.deviceID, status, body, err);
+          var response = alexaMessages.alexaResponse(message, status, err, volume);
+          callback(err, response);
+        }.bind(this));
       }.bind(this));
       break;
     case "setvolume":
@@ -916,7 +1111,8 @@ function alexaStepSpeaker(message, callback) {
   var action = message.directive.header.name;
   var volume, haAction;
   try {
-    haAction = JSON.parse(message.directive.endpoint.cookie[action]);
+    // A speaker with both Volume and Volume Selector keeps the selector under StepAdjustVolume
+    haAction = JSON.parse((action === "AdjustVolume" && message.directive.endpoint.cookie["StepAdjustVolume"]) || message.directive.endpoint.cookie[action]);
   } catch (e) {
     this.log("alexaStepSpeaker missing action", action, e.message, message.directive.endpoint.cookie);
     var response = alexaMessages.alexaResponse(message, "", e);
@@ -1028,7 +1224,9 @@ function alexaMessage(message, callback) {
             statusArray[element.deviceID].elements.push({
               interface: element.interface,
               aid: element.aid,
-              iid: element.iid
+              iid: element.iid,
+              closedValue: element.closedValue,
+              activeIid: element.activeIid
             });
         }
       });
@@ -1086,7 +1284,7 @@ async function processStatusArray(statusArray, message) {
     // debug("processStatusArray", messageArray);
     var resultArray = await Promise.all(messageArray);
 
-    if (resultArray[0].length === 0) {
+    if (resultArray.flat().length === 0) {
       return (alexaMessages.alexaStateResponse(Error('No response from Homebridge'), message));
     } else {
       return (alexaMessages.alexaStateResponse(resultArray, message));
@@ -1168,14 +1366,56 @@ function alexaEvent(events) {
 const pendingErrors = new Set();
 let errorReportTimer = null;
 
-function reportDeviceError(message) {
+// Alexa can ask for a discovery while a refresh is still collecting bridges, so only a finished refresh counts as a new one
+function recordDiscovery(endpoints, isRefresh) {
+  if (isRefresh) {
+    recentEndpointIds = recentEndpointIds.concat(new Set()).slice(-CLEANUP_REFRESHES);
+  }
+  const latest = recentEndpointIds.at(-1);
+  if (latest) {
+    endpoints.forEach(endpoint => latest.add(endpoint.endpointId));
+  }
+}
+
+// A bridge that is restarting or slow to answer is missing from a refresh, so one miss doesn't mean its devices are gone.
+// If no refresh found anything, the problem is discovery and not the devices.
+function isGone(endpointId) {
+  return recentEndpointIds.length >= CLEANUP_REFRESHES
+    && recentEndpointIds.some(ids => ids.size > 0)
+    && !recentEndpointIds.some(ids => ids.has(endpointId));
+}
+
+/**
+ * validateEndpoint - deviceCleanup check of an incoming directive's endpointId against the
+ * endpoints from the last few refreshes. Endpoints that are gone are reported for deletion.
+ *
+ * @param  {object} message Alexa directive
+ * @return {boolean}        true if the directive should be processed
+ */
+function validateEndpoint(message) {
+  const endpointId = message?.directive?.endpoint?.endpointId;
+  if (!this.deviceCleanup || !endpointId || !isGone(endpointId)) {
+    return true;
+  }
+  this.log.warn("deviceCleanup: %s for unknown device '%s'", message.directive.header.name, Buffer.from(endpointId, 'base64').toString());
+  reportDeviceError.call(this, message, "Unknown device");
+  return false;
+}
+
+function reportDeviceError(message, reason = "Device not responding") {
   const endpointId = message.directive.endpoint.endpointId;
+
+  // Homebridge had this device recently, or hasn't been up long enough to tell, so it may only be restarting
+  if (!isGone(endpointId)) {
+    debug("deviceCleanup: %s, but not missing for %s refreshes, no delete report", reason, CLEANUP_REFRESHES, endpointId);
+    return;
+  }
 
   // Add endpointId to the set, unless the set is already full
   if (pendingErrors.size >= 250) {
-    this.log.error("Error: Device not responding, too many pending delete reports, skipping", endpointId);
+    this.log.error(`Error: ${reason}, too many pending delete reports, skipping`, endpointId);
   } else {
-    this.log.error("Error: Device not responding, scheduling delete report", endpointId);
+    this.log.error(`Error: ${reason}, scheduling delete report`, endpointId);
     pendingErrors.add(endpointId);
   }
 
@@ -1188,9 +1428,15 @@ function reportDeviceError(message) {
 }
 
 function sendDeleteReport() {
-  if (pendingErrors.size === 0) return;
+  // Check again, as a device may have come back since its report was scheduled
+  const gone = Array.from(pendingErrors).filter(isGone);
+  if (gone.length === 0) {
+    pendingErrors.clear();
+    errorReportTimer = null;
+    return;
+  }
 
-  const endpoints = Array.from(pendingErrors).map(id => ({ endpointId: id }));
+  const endpoints = gone.map(id => ({ endpointId: id }));
   debug("sendDeleteReport", endpoints);
   try {
     alexaLocal.alexaEvent({
