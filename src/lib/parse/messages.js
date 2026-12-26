@@ -5,8 +5,11 @@ module.exports = {
   normalizeName: normalizeName,
   lookupDisplayCategory: lookupDisplayCategory, // Dup
   reportState: reportState,
+  doorReportState: doorReportState,
   cookie: cookie,
   cookieV: cookieV,
+  isValidValue: isValidValue,
+  REWIND: 0, // Characteristic.RemoteKey.REWIND
   isAppleTV: isAppleTV,
   isYamaha: isYamaha,
   atvButton: atvButton,
@@ -48,6 +51,18 @@ function createMessageId() {
     { aid: 101, iid: 10, value: false }
   ]
 */
+function connectivity(value, now) {
+  return {
+    "namespace": "Alexa.EndpointHealth",
+    "name": "connectivity",
+    "value": {
+      "value": value
+    },
+    "timeOfSample": now.toISOString(),
+    "uncertaintyInMilliseconds": 500
+  };
+}
+
 function stateToProperties(statusObject, hbResponse) {
   var properties = [];
   var now = new Date();
@@ -82,7 +97,7 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.PowerController",
             "name": "powerState",
-            "value": _getValue(element, hbResponse, i).value ? "ON" : "OFF",
+            "value": _isOn(element, _getValue(element, hbResponse, i).value) ? "ON" : "OFF",
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -149,7 +164,7 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.ContactSensor",
             "name": "detectionState",
-            "value": _getValue(element, hbResponse, i).value ? "DETECTED" : "NOT_DETECTED",
+            "value": _isOn(element, _getValue(element, hbResponse, i).value) ? "DETECTED" : "NOT_DETECTED",
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -225,7 +240,9 @@ function stateToProperties(statusObject, hbResponse) {
           properties.push({
             "namespace": "Alexa.ThermostatController",
             "name": "thermostatMode",
-            "value": _getThermoMode(_getValue(element, hbResponse, i).value),
+            "value": element.activeIid === undefined
+              ? _getThermoMode(_getValue(element, hbResponse, i).value)
+              : _getHeaterCoolerMode(_getValue(element, hbResponse, i).value, _getHBValue({ aid: element.aid, iid: element.activeIid }, hbResponse).value),
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -239,9 +256,16 @@ function stateToProperties(statusObject, hbResponse) {
             });
           }
           break;
+        case "alexa.endpointhealth": { // A camera whose streaming the user turned off can't show a live view
+          const active = _getValue(element, hbResponse, i).value;
+          properties.push(connectivity(active === 0 || active === false ? "UNREACHABLE" : "OK", now));
+          break;
+        }
         default:
           debug("ERROR: statusReport unknown/handled device", element, reportState);
       }
+    } else if (element.interface.toLowerCase() === "alexa.endpointhealth") {
+      properties.push(connectivity("UNREACHABLE", now));
     } else {
       debug("ERROR: statusReport error", element, _getValue(element, hbResponse, i));
     }
@@ -250,12 +274,21 @@ function stateToProperties(statusObject, hbResponse) {
   return properties;
 }
 
+// For a door, on ( or detected ) means anything other than closed
+function _isOn(element, value) {
+  if (element.closedValue !== undefined && value !== undefined && value !== null) {
+    return value !== element.closedValue;
+  }
+  return Boolean(value);
+}
+
 function mergeCookies(into, from) {
   // debug("into", into);
   for (const cookie in from) {
     switch (cookie) {
       case "SetMute":
       case "AdjustVolume":
+      case "StepAdjustVolume":
       case "SetVolume":
         // debug("merge cookie %s = %s into %s", cookie, from[cookie], JSON.stringify(into));
         into[cookie] = from[cookie];
@@ -295,6 +328,14 @@ function mergeInputCookies(into, from) {
 
   }
   return inputs;
+}
+
+// HomeKit devices list the values they support in up to three ways, all optional
+function isValidValue(value, devices = {}) {
+  const range = devices["valid-values-range"];
+  return (!devices["valid-values"] || devices["valid-values"].includes(value))
+    && (!range || (value >= range[0] && value <= range[1]))
+    && value >= (devices.minValue ?? value) && value <= (devices.maxValue ?? value);
 }
 
 function mergeCapabilities(into, from) {
@@ -380,10 +421,7 @@ function lookupCapabilities(capability, options, operations, devices) {
         // debug("Supp", ops);
         let supported = [];
         ops.forEach(function (key) {
-          if (key === "thermostatModeOFF" || key === "upperSetpoint" || key === "lowerSetpoint" || key === "targetSetpoint") {
-            if (key.substring(0, 14) === "thermostatMode") {
-              key = "thermostatMode";
-            }
+          if (key === "thermostatMode" || key === "upperSetpoint" || key === "lowerSetpoint" || key === "targetSetpoint") {
             supported.push({
               "name": key
             });
@@ -401,12 +439,7 @@ function lookupCapabilities(capability, options, operations, devices) {
           },
           "configuration": {
             "supportsScheduling": false,
-            "supportedModes": [
-              "HEAT",
-              "COOL",
-              "AUTO",
-              "OFF"
-            ]
+            "supportedModes": ["HEAT", "COOL", "AUTO", "OFF"].filter(mode => ops.includes("thermostatMode" + mode))
           }
         });
       }
@@ -811,6 +844,30 @@ function lookupCapabilities(capability, options, operations, devices) {
         });
       }
       break;
+    case "RTCSessionController": // Camera live view over WebRTC
+      response.push({
+        "type": "AlexaInterface",
+        "interface": "Alexa.RTCSessionController",
+        "version": "3",
+        "configuration": {
+          "isFullDuplexAudioSupported": false
+        }
+      });
+      break;
+    case "EndpointHealth": // Whether a camera can stream, read from its streaming Active characteristic
+      response.push({
+        "type": "AlexaInterface",
+        "interface": "Alexa.EndpointHealth",
+        "version": "3",
+        "properties": {
+          "supported": [{
+            "name": "connectivity"
+          }],
+          "proactivelyReported": false,
+          "retrievable": true
+        }
+      });
+      break;
     case "Programmable Switch Event": // Doorbell
       response.push({
         "type": "AlexaInterface",
@@ -824,7 +881,7 @@ function lookupCapabilities(capability, options, operations, devices) {
         "type": "AlexaInterface",
         "interface": "Alexa.PlaybackController",
         "version": "3",
-        "supportedOperations": ["Play", "Pause", "Stop", "Next", "Rewind"]
+        "supportedOperations": ["Play", "Pause", "Stop", "Next"].concat(isValidValue(0, devices) ? ["Rewind"] : [])
       });
       break;
     default:
@@ -916,6 +973,8 @@ function normalizeName(id) {
       return ("Window");
     case "0000008C":
       return ("Window Covering");
+    case "00000110": // Camera RTP Stream Management
+    case "00008031": // Camera Multi-Tier RTP Stream Management
     case "00000111":
       return ("Camera");
     case "00000098": // Apple TV
@@ -981,6 +1040,10 @@ function lookupDisplayCategory(service) {
     case "00000121": // Doorbell
       category = ["DOORBELL"];
       break;
+    case "00000110": // Camera RTP Stream Management
+    case "00008031": // Camera Multi-Tier RTP Stream Management
+      category = ["CAMERA"];
+      break;
     case "00000085":
       category = ["MOTION_SENSOR"];
       break;
@@ -1005,6 +1068,11 @@ function reportState(_interface, context) {
     "aid": context.aid,
     "iid": context.liid
   };
+}
+
+// HomeKit door states are 0 for open and 1 for closed, the reverse of a switch or contact sensor
+function doorReportState(_interface, context) {
+  return Object.assign(reportState(_interface, context), { "closedValue": 1 });
 }
 
 function cookie(context) {
@@ -1155,6 +1223,8 @@ function channel(options, accessories) {
 function combine(options, accessories) {
   var cleanup = [];
   var combine = [];
+  // A mistake in one entry skips that entry, it must not stop discovery
+  const logError = (message) => (options.log && options.log.error ? options.log.error(message) : debug(message));
   // debug("Combine", Array.isArray(options.combine), options.combine);
   if (!Array.isArray(options.combine)) {
     combine.push(options.combine);
@@ -1165,8 +1235,15 @@ function combine(options, accessories) {
   combine.forEach(function (combine) {
     var from = [];
     var target;
+    var fromCleanup = [];
 
     debug("combine", combine);
+    const fromNames = typeof combine?.from === 'string' ? [combine.from] : combine?.from;
+    if (typeof combine?.into !== 'string' || !Array.isArray(fromNames) || fromNames.length < 1) {
+      logError(`ERROR: combine entry ${JSON.stringify(combine)} skipped. Each entry needs 'into', a device name, and 'from', a list of device names.`);
+      return;
+    }
+    combine = { into: combine.into, from: fromNames };
     for (const endpoint in accessories.event.payload.endpoints) {
       // debug(endpoint);
       // debug("endpoints", combine, accessories.event.payload.endpoints[endpoint].friendlyName);
@@ -1177,19 +1254,23 @@ function combine(options, accessories) {
         // debug("unit", unit);
         if (unit === accessories.event.payload.endpoints[endpoint].friendlyName) {
           from.push(accessories.event.payload.endpoints[endpoint]);
-          cleanup.push(endpoint);
+          fromCleanup.push(endpoint);
         }
       });
     }
 
-    if (from && accessories.event.payload.endpoints[target]) {
+    // issue #388 - Better debugging
+    combine.from.filter(name => !from.some(device => device.friendlyName === name)).forEach(function (name) {
+      logError(`ERROR: combine from device '${name}' not found.`);
+    });
+    if (from.length && accessories.event.payload.endpoints[target]) {
       // debug("Combine", accessories.event.payload.endpoints[target], from);
       _combineAlexaDevices(accessories.event.payload.endpoints[target], from);
+      // Only remove the from devices once they are part of the into device
+      cleanup = cleanup.concat(fromCleanup);
       // console.log('\n', JSON.stringify(accessories));
-    } else {
-      // issue #388 - Better debugging
-      if (!target) debug('ERROR: Missing combine into device \'%s\'', combine.into);
-      if (from.length < 1) debug('ERROR: Missing combine from devices \'%s\'', combine.from);
+    } else if (!target) {
+      logError(`ERROR: combine into device '${combine.into}' not found, so its from devices were kept as they are.`);
     }
     //  } else {
     //    console.log("ERROR: combine settings problem");
@@ -1440,6 +1521,13 @@ function _lockState(state) {
   }
 }
 
+function _getHeaterCoolerMode(mode, active) {
+  // Characteristic.TargetHeaterCoolerState.AUTO = 0;
+  // Characteristic.TargetHeaterCoolerState.HEAT = 1;
+  // Characteristic.TargetHeaterCoolerState.COOL = 2;
+  return active ? ["AUTO", "HEAT", "COOL"][mode] : "OFF";
+}
+
 function _getThermoMode(mode) {
   // Characteristic.CurrentHeatingCoolingState.OFF = 0;
   // Characteristic.CurrentHeatingCoolingState.HEAT = 1;
@@ -1486,9 +1574,15 @@ function checkEventDeviceList(endpoints) {
   }
 }
 
+// An entry matches a device with exactly that name, or as a regular expression. A blank entry matches nothing
 function verifyDeviceInList(deviceList, deviceName) {
-  for (let i = 0, len = deviceList.length; i < len; i++) {
-    if (deviceName === deviceList[i] || deviceName.match(new RegExp(deviceList[i]))) return true;
-  }
-  return false;
+  return deviceList.some(function (pattern) {
+    if (typeof pattern !== 'string' || !pattern.trim()) return false;
+    if (deviceName === pattern) return true;
+    try {
+      return new RegExp(pattern).test(deviceName);
+    } catch {
+      return false; // Not a valid regular expression, so only the exact name matches
+    }
+  });
 }

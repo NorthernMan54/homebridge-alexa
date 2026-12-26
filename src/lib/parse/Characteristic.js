@@ -103,7 +103,11 @@ function _getActions(description, context, devices) {
       break;
     case "Current Door State": // Current Door state
     case "Current Position": // Current Door state
-      reportState.push(messages.reportState("Alexa.ContactSensor", context));
+      if (description === "Current Door State") {
+        reportState.push(messages.doorReportState("Alexa.ContactSensor", context));
+      } else {
+        reportState.push(messages.reportState("Alexa.ContactSensor", context));
+      }
       // The value property of CurrentDoorState must be one of the following:
       // Characteristic.CurrentDoorState.OPEN = 0;
       // Characteristic.CurrentDoorState.CLOSED = 1;
@@ -128,6 +132,13 @@ function _getActions(description, context, devices) {
         //  "4": "DETECTED",
         "template": "ContactSensor"
       };
+      if (description === "Current Position") {
+        // A blind is 0 when closed and anything above 0 is open, so every position sends a value, as ReportState does
+        const event = hapEvents[JSON.stringify({ "deviceID": context.deviceID, "aid": context.aid, "iid": context.liid })];
+        delete event["0"];
+        delete event["1"];
+        event.closedValue = 0;
+      }
       break;
     case "Target Door State": // TargetDoorState
       if (context.options.door) {
@@ -137,7 +148,7 @@ function _getActions(description, context, devices) {
         // cookie["SetRangeValue"] = messages.cookie(context);
         // cookie["AdjustRangeValue"] = messages.cookie(context);
       } else {
-        reportState.push(messages.reportState("Alexa.PowerController", context));
+        reportState.push(messages.doorReportState("Alexa.PowerController", context));
         cookie["TurnOn"] = messages.cookieV(0, context); // Open
         cookie["TurnOff"] = messages.cookieV(1, context); // Closed
       }
@@ -206,9 +217,10 @@ function _getActions(description, context, devices) {
       break;
     case "Color Temperature": // Color Temperature
       reportState.push(messages.reportState("Alexa.ColorTemperatureController", context));
-      cookie["IncreaseColorTemperature"] = messages.cookie(context);
-      cookie["DecreaseColorTemperature"] = messages.cookie(context);
-      cookie["SetColorTemperature"] = messages.cookie(context);
+      // The light's own range, so a color temperature it can't do is set to the nearest one it can
+      ["IncreaseColorTemperature", "DecreaseColorTemperature", "SetColorTemperature"].forEach((action) => {
+        cookie[action] = JSON.stringify(Object.assign(JSON.parse(messages.cookie(context)), { "minValue": devices.minValue, "maxValue": devices.maxValue }));
+      });
       break;
     case "Target Position": // WindowCoverings Target Position
       // debug(devices);
@@ -286,9 +298,6 @@ function _getActions(description, context, devices) {
         cookie["TurnOn"] = messages.cookieV(context.options.thermostatTurnOn, context);  // Defaults to That command does not work
       }
       cookie["TurnOff"] = messages.cookieV(0, context);	// OFF
-    // falls through
-    case "Target Heater-Cooler State":
-    case "Target Heater Cooler State":
       reportState.push(messages.reportState("Alexa.ThermostatControllerthermostatMode", context));
       // reportState.push(messages.reportState("Alexa.ThermostatController", context));
       // Characteristic.TargetHeatingCoolingState.OFF = 0;
@@ -296,10 +305,26 @@ function _getActions(description, context, devices) {
       // Characteristic.TargetHeatingCoolingState.COOL = 2;
       // Characteristic.TargetHeatingCoolingState.AUTO = 3;
       cookie["thermostatMode"] = messages.cookie(context);
-      cookie["thermostatModeOFF"] = messages.cookieV(0, context);
-      cookie["thermostatModeHEAT"] = messages.cookieV(1, context);
-      cookie["thermostatModeCOOL"] = messages.cookieV(2, context);
-      cookie["thermostatModeAUTO"] = messages.cookieV(3, context);
+      Object.entries({ OFF: 0, HEAT: 1, COOL: 2, AUTO: 3 }).forEach(([mode, value]) => {
+        if (messages.isValidValue(value, devices)) {
+          cookie["thermostatMode" + mode] = messages.cookieV(value, context);
+        }
+      });
+      break;
+    case "Target Heater-Cooler State":
+    case "Target Heater Cooler State":
+      // Characteristic.TargetHeaterCoolerState.AUTO = 0;
+      // Characteristic.TargetHeaterCoolerState.HEAT = 1;
+      // Characteristic.TargetHeaterCoolerState.COOL = 2;
+      // There is no OFF, that is Active = 0.  And setting a mode also needs Active = 1
+      reportState.push(Object.assign(messages.reportState("Alexa.ThermostatControllerthermostatMode", context), { "activeIid": context.activeIid }));
+      cookie["thermostatMode"] = messages.cookie(context);
+      cookie["thermostatModeOFF"] = messages.cookieV(0, Object.assign({}, context, { liid: context.activeIid }));
+      Object.entries({ HEAT: 1, COOL: 2, AUTO: 0 }).forEach(([mode, value]) => {
+        if (messages.isValidValue(value, devices)) {
+          cookie["thermostatMode" + mode] = JSON.stringify(Object.assign(JSON.parse(messages.cookieV(value, context)), { "activeIid": context.activeIid }));
+        }
+      });
       break;
     case "Current Heating Cooling State":
       // Alexa doesn't report Furnace state.  Issue # 312
@@ -344,6 +369,9 @@ function _getActions(description, context, devices) {
         cookie["Next"] = messages.cookieV(7, context);
       }
       cookie["Previous"] = messages.cookieV(6, context);
+      if (messages.isValidValue(messages.REWIND, devices)) {
+        cookie["Rewind"] = messages.cookieV(messages.REWIND, context);
+      }
       break;
     default:
     // debug("Missing Characteristic '%s' %s - %s", description, context.name, context.function);

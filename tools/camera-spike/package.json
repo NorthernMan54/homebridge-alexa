@@ -1,0 +1,8 @@
+{
+  "name": "camera-spike",
+  "private": true,
+  "description": "A local HAP test camera and a simulated Alexa peer for the camera bridge",
+  "dependencies": {
+    "@homebridge/hap-nodejs": "2.3.1"
+  }
+}

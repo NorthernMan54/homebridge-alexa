@@ -1,6 +1,6 @@
 "use strict";
 
-const { alexaLocal: AlexaLocal } = require('./lib/alexaLocal.js');
+const { alexaLocal: AlexaLocal, alexaShutdown } = require('./lib/alexaLocal.js');
 const alexaActions = require('./lib/alexaActions.js');
 const { EventEmitter } = require('events');
 const os = require("os");
@@ -44,6 +44,7 @@ class AlexaHome {
       door: false,
       name: "Alexa",
       mergeServiceName: false,
+      cameras: false,
       CloudTransport: "mqtts",
       LegacyCloudTransport: false,
       keepalive: 5,
@@ -78,6 +79,11 @@ class AlexaHome {
 
     if (api) {
       this.api.on('didFinishLaunching', () => this.didFinishLaunching());
+      // End live views when Homebridge stops, so no ffmpeg is left running and cameras stop streaming
+      this.api.on('shutdown', () => {
+        alexaShutdown();
+        alexaActions.shutdownCameras();
+      });
     }
 
     this.log.info(
@@ -107,6 +113,8 @@ class AlexaHome {
         reconnectPeriod: 65000,
         keepalive: this.CloudTransport === 'wss' ? 55 : this.keepalive,
         rejectUnauthorized: false,
+        // Last will: the broker publishes Offline if the plugin drops off without disconnecting
+        will: { topic: `presence/${this.username}/LWT`, payload: 'Offline', qos: 1, retain: true },
       },
       pin: this.pin,
       refresh: this.refresh,
@@ -126,9 +134,11 @@ class AlexaHome {
       deviceList: this.deviceList,
       door: this.door,
       mergeServiceName: this.mergeServiceName,
+      cameras: this.cameras,
       routines: this.routines,
       enhancedSkip: this.enhancedSkip,
       alexaAlertSensors: this.alexaAlertSensors,
+      validateEndpoint: alexaActions.validateEndpoint.bind(this),
     };
 
     this.log(options.filter
@@ -160,6 +170,9 @@ class AlexaHome {
     this.eventBus.on('Alexa.InputController', alexaActions.alexaInputController.bind(this));
     this.eventBus.on('Alexa.ModeController', alexaActions.alexaModeController.bind(this));
     this.eventBus.on('Alexa.RangeController', alexaActions.alexaRangeController.bind(this));
+    if (this.cameras) {
+      this.eventBus.on('Alexa.RTCSessionController', alexaActions.alexaRTCSessionController.bind(this));
+    }
   }
 }
 
