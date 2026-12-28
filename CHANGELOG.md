@@ -2,6 +2,20 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/).
 
+## 0.11.1 (2026-12-27)
+
+## [Version 0.11.1](https://github.com/northernman54/homebridge-alexa/compare/0.11.0...0.11.1)
+
+#### Fixes
+
+- A malformed network discovery (mDNS) packet from a device on your local network could crash the plugin. Fixed in `bonjour-hap` 3.11.1, through `hap-node-client` 0.2.11.
+- A device or bridge that vanishes without saying goodbye, for example after a power cut, is now dropped from the discovery list instead of staying in it until a restart.
+
+#### Other Changes
+
+- Updated `mqtt`, which connects the plugin to the cloud service, from 5.16.1 to 5.18.1, for its security and reliability fixes.
+- Fixed how required settings are listed in the settings schema, and added the `supports-hap` keyword, which Homebridge's plugin checks ask for. `CloudTransport` and `deviceListHandling` are no longer marked as required, as they have defaults.
+
 ## 0.11.0 (2026-12-27)
 
 ## [Version 0.11.0](https://github.com/northernman54/homebridge-alexa/compare/0.10.0...0.11.0)
