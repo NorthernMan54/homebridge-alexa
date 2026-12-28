@@ -14,6 +14,7 @@ All notable changes to this project will be documented in this file. This projec
 #### Other Changes
 
 - Updated `mqtt`, which connects the plugin to the cloud service, from 5.16.1 to 5.18.1, for its security and reliability fixes.
+- Fixed how required settings are listed in the settings schema, and added the `supports-hap` keyword, which Homebridge's plugin checks ask for. `CloudTransport` and `deviceListHandling` are no longer marked as required, as they have defaults.
 
 ## 0.11.0 (2026-12-27)
 

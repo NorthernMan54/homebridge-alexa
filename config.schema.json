@@ -10,20 +10,17 @@
       "name": {
         "title": "<b>Name</b>",
         "type": "string",
-        "required": true,
         "default": "Alexa",
         "description": "Plugin name as displayed in the Homebridge log"
       },
       "username": {
         "title": "<b>Username</b>",
         "type": "string",
-        "required": true,
         "description": "Username for https://www.homebridge.ca/"
       },
       "password": {
         "title": "<b>Password</b>",
         "type": "string",
-        "required": true,
         "description": "Password for https://www.homebridge.ca/"
       },
       "pin": {
@@ -129,7 +126,6 @@
         "description": "Transport options for cloud server connection. MQTTS - this is the recommended setting. MQTT - this is the original/legacy option. WSS - this is the an alternative transport option.",
         "type": "string",
         "default": "mqtts",
-        "required": true,
         "oneOf": [
           {
             "title": "MQTTS",
@@ -163,7 +159,6 @@
         "type": "string",
         "description": "Allows filtering of devices by name. You can either allow or ignore a list of device names.",
         "default": "none",
-        "required": true,
         "oneOf": [
           {
             "title": "None",
@@ -253,7 +248,8 @@
         "placeholder": false,
         "description": "Enables Smoke, Carbon Monoxide and Leak sensors to be published to Alexa as Contact Sensors. This allows these sensors to trigger Alexa routines when used with the 'Routines' option. Defaults to false."
       }
-    }
+    },
+    "required": ["name", "username", "password"]
   },
   "layout": [
     {

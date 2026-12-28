@@ -31,7 +31,8 @@
   },
   "keywords": [
     "alexa",
-    "homebridge-plugin"
+    "homebridge-plugin",
+    "supports-hap"
   ],
   "devDependencies": {
     "@eslint/js": "^10.0.1",
