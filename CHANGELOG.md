@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/).
 
+## 0.11.2 (unreleased)
+
+## [Version 0.11.2](https://github.com/northernman54/homebridge-alexa/compare/0.11.1...0.11.2)
+
+#### Other Changes
+
+- Updated `ffmpeg-for-homebridge` to 2.2.3, which moves to `tar` 8 for its security fixes.
+- The plugin's tests are no longer included in the npm package.
+
 ## 0.11.1 (2026-12-27)
 
 ## [Version 0.11.1](https://github.com/northernman54/homebridge-alexa/compare/0.11.0...0.11.1)

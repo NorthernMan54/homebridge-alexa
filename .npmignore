@@ -11,3 +11,4 @@ test/*
 .github
 .eslintrc
 eslint.config.mjs
+src/**/*.test.js
