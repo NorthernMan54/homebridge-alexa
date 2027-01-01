@@ -213,6 +213,8 @@ function createAlexaErrorResponse(message, type) {
         namespace: "Alexa",
         payloadVersion: "3",
         messageId: crypto.randomUUID(),
+        // The cloud service matches a response to its waiting request by this; without it the request times out
+        correlationToken: message.directive.header.correlationToken,
       },
       payload: {
         type: type || "INVALID_DIRECTIVE",
