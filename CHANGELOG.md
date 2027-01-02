@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/).
 
+## 0.11.2 (2027-01-01)
+
+## [Version 0.11.2](https://github.com/northernman54/homebridge-alexa/compare/0.11.1...0.11.2)
+
+#### Other Changes
+
+- Added the `hb-voice-assistant` keyword, which puts the plugin in the new Voice category on the Add Plugins page of the Homebridge UI.
+
 ## 0.11.1 (2026-12-27)
 
 ## [Version 0.11.1](https://github.com/northernman54/homebridge-alexa/compare/0.11.0...0.11.1)

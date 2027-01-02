@@ -1,6 +1,6 @@
 {
   "name": "homebridge-alexa",
-  "version": "0.11.1",
+  "version": "0.11.2",
   "description": "Control your Homebridge devices with Amazon Alexa.",
   "main": "src/plugin.js",
   "scripts": {
@@ -31,6 +31,7 @@
   },
   "keywords": [
     "alexa",
+    "hb-voice-assistant",
     "homebridge-plugin",
     "supports-hap"
   ],
