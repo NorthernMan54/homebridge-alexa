@@ -31,6 +31,7 @@
   },
   "keywords": [
     "alexa",
+    "hb-voice-assistant",
     "homebridge-plugin",
     "supports-hap"
   ],
