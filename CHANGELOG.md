@@ -6,6 +6,10 @@ All notable changes to this project will be documented in this file. This projec
 
 ## [Version 0.11.3](https://github.com/northernman54/homebridge-alexa/compare/0.11.2...0.11.3)
 
+#### Fixes
+
+- Error responses, such as the one for a device Homebridge doesn't know, now include the `correlationToken`. Without it the cloud service couldn't match them to the request, which then timed out.
+
 #### Other Changes
 
 - Updated `ffmpeg-for-homebridge` to 2.2.3, which moves to `tar` 8 for its security fixes.

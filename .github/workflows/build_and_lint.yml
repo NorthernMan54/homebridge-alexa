@@ -1,9 +1,14 @@
 name: Homebridge Build and Lint
 
-on: [push, pull_request]
+# Other branches are checked through their pull request, so a commit isn't built twice
+on:
+  push:
+    branches: [main, beta-*.*.*, beta]
+  pull_request:
 
+# A new commit only cancels the older run of the same branch or pull request
 concurrency:
-  group: build_and_lint
+  group: build_and_lint-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:

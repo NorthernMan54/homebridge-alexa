@@ -244,6 +244,24 @@ describe('alexaLocal', () => {
       expect(response.event.endpoint).toBeUndefined();
     });
 
+    test.each([
+      ['NO_SUCH_ENDPOINT', { validateEndpoint: () => false }],
+      ['INVALID_DIRECTIVE', { eventBus: { listenerCount: () => 0, emit: jest.fn() } }],
+      ['INTERNAL_ERROR', { eventBus: { listenerCount: () => 1, emit: jest.fn((namespace, msg, callback) => callback(new Error('failed'))) } }],
+    ])('returns the correlationToken of the directive in %s', (type, extra) => {
+      const { handle } = connect(extra);
+      handle('command/testUser/1', JSON.stringify(message1));
+      const [response] = published();
+      expect(errorType(response)).toBe(type);
+      expect(response.event.header.correlationToken).toBe(message1.directive.header.correlationToken);
+    });
+
+    test('leaves correlationToken out of the error when the directive has none', () => {
+      const { handle } = connect({ validateEndpoint: () => false });
+      handle('command/testUser/1', JSON.stringify({ directive: { header: { namespace: 'Alexa.Discovery', name: 'Discover', messageId: 'abc' }, payload: {} } }));
+      expect(published()[0].event.header).not.toHaveProperty('correlationToken');
+    });
+
     test('gives each error response its own messageId', () => {
       const { handle } = connect({ eventBus: { listenerCount: jest.fn(() => 0), emit: jest.fn() } });
       handle('command/testUser/1', JSON.stringify(message1));
