@@ -2,14 +2,22 @@
 
 All notable changes to this project will be documented in this file. This project uses [Semantic Versioning](https://semver.org/).
 
-## 0.11.2 (unreleased)
+## 0.11.3 (unreleased)
 
-## [Version 0.11.2](https://github.com/northernman54/homebridge-alexa/compare/0.11.1...0.11.2)
+## [Version 0.11.3](https://github.com/northernman54/homebridge-alexa/compare/0.11.2...0.11.3)
 
 #### Other Changes
 
 - Updated `ffmpeg-for-homebridge` to 2.2.3, which moves to `tar` 8 for its security fixes.
 - The plugin's tests are no longer included in the npm package.
+
+## 0.11.2 (2027-01-01)
+
+## [Version 0.11.2](https://github.com/northernman54/homebridge-alexa/compare/0.11.1...0.11.2)
+
+#### Other Changes
+
+- Added the `hb-voice-assistant` keyword, which puts the plugin in the new Voice category on the Add Plugins page of the Homebridge UI.
 
 ## 0.11.1 (2026-12-27)
 
