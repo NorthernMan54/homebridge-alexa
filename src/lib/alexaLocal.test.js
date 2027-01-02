@@ -151,10 +151,10 @@ describe('alexaLocal', () => {
       return mockClient.options.reconnectPeriod;
     };
 
-    test('doubles the wait up to 15 minutes', () => {
+    test('keeps doubling the wait', () => {
       jest.spyOn(Math, 'random').mockReturnValue(0);
       alexaLocal(options);
-      expect([1, 2, 3, 4, 5].map(attempt)).toEqual([130000, 260000, 520000, 15 * MINUTE, 15 * MINUTE]);
+      expect([1, 2, 3, 4, 5, 6].map(attempt)).toEqual([130000, 260000, 520000, 1040000, 2080000, 4160000]);
     });
 
     test('adds up to 20% so that clients spread out', () => {
@@ -163,13 +163,13 @@ describe('alexaLocal', () => {
       expect(attempt()).toBe(156000);
     });
 
-    test('never gives up', () => {
+    test('never gives up, or waits longer than a timer can', () => {
       alexaLocal(options);
       for (let i = 0; i < 2000; i++) {
         attempt();
       }
       expect(mockClient.end).not.toHaveBeenCalled();
-      expect(mockClient.options.reconnectPeriod).toBeLessThanOrEqual(18 * MINUTE);
+      expect(mockClient.options.reconnectPeriod).toBe(2 ** 31 - 1);
     });
 
     test('starts over after 5 minutes of connection', () => {
