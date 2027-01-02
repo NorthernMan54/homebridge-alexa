@@ -7,8 +7,14 @@ const debug = require('debug')('alexaLocal');
 const Bottleneck = require('bottleneck');
 const packageConfig = require('../../package.json');
 
+// Reconnects back off exponentially, so a long outage recovers by itself without loading the cloud service
+const MAX_RECONNECT_PERIOD = 15 * 60 * 1000;
+const RECONNECT_JITTER = 0.2; // Up to 20% longer, so that clients don't all return at the same moment
+const STABLE_CONNECTION = 5 * 60 * 1000; // A connection that lasted this long starts the back off over
+
 let connection = {};
 let count = 0;
+let stableTimer;
 let username;
 let limiter;
 let Characteristic;
@@ -44,9 +50,11 @@ function alexaLocal(options) {
   });
 
   username = options.mqttOptions.username;
+  count = 0;
   connection.client = mqtt.connect(options.mqttURL, options.mqttOptions);
 
   connection.client.on('connect', () => handleConnect(options));
+  connection.client.on('close', () => clearTimeout(stableTimer));
   connection.client.on('offline', () => handleOffline(options));
   connection.client.on('reconnect', () => handleReconnect(options));
   connection.client.on('error', (err) => handleError(err, options));
@@ -54,6 +62,13 @@ function alexaLocal(options) {
 
 function handleConnect(options) {
   debug('Connected to', options.mqttURL);
+
+  clearTimeout(stableTimer);
+  stableTimer = setTimeout(() => {
+    count = 0;
+    connection.client.options.reconnectPeriod = options.mqttOptions.reconnectPeriod;
+  }, STABLE_CONNECTION);
+  stableTimer.unref?.();
 
   if (options.alexaService) {
     options.alexaService.setCharacteristic(
@@ -112,6 +127,7 @@ function handleMessage(topic, message, options) {
  * alexaShutdown - on a clean Homebridge shutdown the broker doesn't send the last will, so publish Offline ourselves
  */
 function alexaShutdown() {
+  clearTimeout(stableTimer);
   if (connection.client?.connected) {
     connection.client.publish(`presence/${username}/LWT`, 'Offline', { qos: 1, retain: true });
     connection.client.end();
@@ -131,7 +147,9 @@ function handleOffline(options) {
 
 function handleReconnect(options) {
   count++;
-  debug('Client reconnecting');
+  // mqtt reads this when the attempt now starting fails, so it sets the wait before the next one
+  connection.client.options.reconnectPeriod = reconnectDelay(count, options.mqttOptions.reconnectPeriod);
+  debug('Client reconnecting, attempt', count, 'next in', connection.client.options.reconnectPeriod, 'ms');
 
   if (options.alexaService) {
     options.alexaService.setCharacteristic(
@@ -143,11 +161,10 @@ function handleReconnect(options) {
   if (count % 5 === 0) {
     options.log("ERROR: (homebridge-alexa) Review the README for troubleshooting.");
   }
+}
 
-  if (count > 1000) {
-    connection.client.end({ force: true });
-    options.log("ERROR: Stopping connection due to excessive reconnects.");
-  }
+function reconnectDelay(attempt, period) {
+  return Math.round(Math.min(period * 2 ** attempt, MAX_RECONNECT_PERIOD) * (1 + Math.random() * RECONNECT_JITTER));
 }
 
 function handleError(err, options) {

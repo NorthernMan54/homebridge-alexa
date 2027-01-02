@@ -11,11 +11,12 @@ describe('alexaLocal', () => {
   let options;
   let mockClient;
   let mockLimiter;
+  const handler = (event) => mockClient.on.mock.calls.find(([name]) => name === event)[1];
 
   beforeEach(() => {
     options = {
       mqttURL: 'mqtt://test.mosquitto.org',
-      mqttOptions: { username: 'testUser' },
+      mqttOptions: { username: 'testUser', reconnectPeriod: 65000 },
       alexaService: {
         setCharacteristic: jest.fn()
       },
@@ -35,6 +36,7 @@ describe('alexaLocal', () => {
     options.log.error = jest.fn();
 
     mockClient = {
+      options: { reconnectPeriod: 65000 },
       on: jest.fn(),
       publish: jest.fn(),
       subscribe: jest.fn(),
@@ -66,7 +68,7 @@ describe('alexaLocal', () => {
   test('should handle successful connection', () => {
     alexaLocal(options);
 
-    const connectHandler = mockClient.on.mock.calls[0][1];
+    const connectHandler = handler('connect');
     connectHandler();
 
     expect(mockClient.subscribe).toHaveBeenCalledWith('command/testUser/#');
@@ -80,7 +82,7 @@ describe('alexaLocal', () => {
   test('should handle offline event', () => {
     alexaLocal(options);
 
-    const offlineHandler = mockClient.on.mock.calls[1][1];
+    const offlineHandler = handler('offline');
     offlineHandler();
 
     expect(options.alexaService.setCharacteristic).toHaveBeenCalledWith(
@@ -92,7 +94,7 @@ describe('alexaLocal', () => {
   test('should handle reconnect event', () => {
     alexaLocal(options);
 
-    const reconnectHandler = mockClient.on.mock.calls[2][1];
+    const reconnectHandler = handler('reconnect');
     reconnectHandler();
 
     expect(options.alexaService.setCharacteristic).toHaveBeenCalledWith(
@@ -106,7 +108,7 @@ describe('alexaLocal', () => {
     const uptime = jest.spyOn(process, 'uptime').mockReturnValue(5);
     alexaLocal(options);
 
-    const errorHandler = mockClient.on.mock.calls[3][1];
+    const errorHandler = handler('error');
     const error = new Error('Test error');
     error.code = 5;
     errorHandler(error);
@@ -137,10 +139,63 @@ describe('alexaLocal', () => {
     expect(mockLimiter.submit).toHaveBeenCalledWith({ priority: 4 }, expect.any(Function));
   });
 
+  describe('reconnect back off', () => {
+    const MINUTE = 60 * 1000;
+    beforeEach(() => jest.useFakeTimers());
+    afterEach(() => {
+      jest.restoreAllMocks();
+      jest.useRealTimers();
+    });
+    const attempt = () => {
+      handler('reconnect')();
+      return mockClient.options.reconnectPeriod;
+    };
+
+    test('doubles the wait up to 15 minutes', () => {
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      alexaLocal(options);
+      expect([1, 2, 3, 4, 5].map(attempt)).toEqual([130000, 260000, 520000, 15 * MINUTE, 15 * MINUTE]);
+    });
+
+    test('adds up to 20% so that clients spread out', () => {
+      jest.spyOn(Math, 'random').mockReturnValue(1);
+      alexaLocal(options);
+      expect(attempt()).toBe(156000);
+    });
+
+    test('never gives up', () => {
+      alexaLocal(options);
+      for (let i = 0; i < 2000; i++) {
+        attempt();
+      }
+      expect(mockClient.end).not.toHaveBeenCalled();
+      expect(mockClient.options.reconnectPeriod).toBeLessThanOrEqual(18 * MINUTE);
+    });
+
+    test('starts over after 5 minutes of connection', () => {
+      alexaLocal(options);
+      attempt();
+      handler('connect')();
+      jest.advanceTimersByTime(5 * MINUTE);
+      expect(mockClient.options.reconnectPeriod).toBe(65000);
+    });
+
+    test('keeps backing off when the connection drops early', () => {
+      jest.spyOn(Math, 'random').mockReturnValue(0);
+      alexaLocal(options);
+      attempt();
+      handler('connect')();
+      jest.advanceTimersByTime(MINUTE);
+      handler('close')();
+      jest.advanceTimersByTime(10 * MINUTE);
+      expect(attempt()).toBe(260000);
+    });
+  });
+
   describe('LWT presence', () => {
     test("publishes retained Online on connect", () => {
       alexaLocal(options);
-      mockClient.on.mock.calls[0][1]();
+      handler('connect')();
       expect(mockClient.publish).toHaveBeenCalledWith("presence/testUser/LWT", "Online", { qos: 1, retain: true });
     });
 
@@ -289,7 +344,7 @@ describe('alexaLocal', () => {
   describe('MQTT Message Handler', () => {
     test("Without Response - should generate alexaErrorResponse", async () => {
       alexaLocal(options);
-      const connectHandler = mockClient.on.mock.calls[0][1];
+      const connectHandler = handler('connect');
       connectHandler();
       mockClient.publish.mockClear();
       // await sleep(10000);
@@ -326,7 +381,7 @@ describe('alexaLocal', () => {
     test("deviceCleanup - rejected endpoint is not emitted and gets an error response", async () => {
       const validateEndpoint = jest.fn(() => false);
       alexaLocal({ ...options, validateEndpoint });
-      const connectHandler = mockClient.on.mock.calls[0][1];
+      const connectHandler = handler('connect');
       connectHandler();
       mockClient.publish.mockClear();
       options.eventBus.emit.mockClear();
@@ -343,7 +398,7 @@ describe('alexaLocal', () => {
 
     test("With Response", async () => {
       alexaLocal(options);
-      const connectHandler = mockClient.on.mock.calls[0][1];
+      const connectHandler = handler('connect');
       connectHandler();
       mockClient.publish.mockClear();
       // await sleep(10000);

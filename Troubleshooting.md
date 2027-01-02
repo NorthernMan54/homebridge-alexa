@@ -66,6 +66,8 @@ Please note, this message appears every 5 times the skill needs to reconnect to 
 
 Due to configuration or other issues
 
+Versions before 0.11.3 stopped for good after 1,000 reconnects and needed a restart. From 0.11.3 the plugin keeps trying, waiting longer after each failed attempt, up to about 15 to 18 minutes.
+
 ## [Alexa] WARNING: Duplicate device name xxxxx
 
 Some of your devices have duplicate names, and will need to be edited and the Alexa App before using.
