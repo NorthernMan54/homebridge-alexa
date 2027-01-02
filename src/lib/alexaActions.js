@@ -46,8 +46,26 @@ module.exports = {
   validateEndpoint: validateEndpoint
 };
 
+// When Homebridge rejects the PIN, hap-node-client puts the PIN in the error, and errors go to the log and to the cloud
+function hidePin(client) {
+  ['HAPcontrolByDeviceID', 'HAPstatusByDeviceID', 'HAPeventByDeviceID'].forEach((method) => {
+    const original = client[method];
+    if (typeof original === 'function') {
+      client[method] = function (deviceID, body, callback) {
+        return original.call(client, deviceID, body, (err, ...rest) => {
+          if (err?.message) {
+            err.message = err.message.replace(/(invalid PIN).*/is, '$1');
+          }
+          callback(err, ...rest);
+        });
+      };
+    }
+  });
+  return client;
+}
+
 function hapDiscovery(options) {
-  homebridge = new HAPNodeJSClient(options);
+  homebridge = hidePin(new HAPNodeJSClient(options));
 
   homebridge.on('Ready', function () {
     alexaDiscovery.call(options, null, function () {

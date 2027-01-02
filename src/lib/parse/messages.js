@@ -71,7 +71,9 @@ function stateToProperties(statusObject, hbResponse) {
   statusObject.elements.forEach((element, i) => {
     // debug("stateToProperties - element", element, _getValue(element, hbResponse, i).status);
 
-    if (_getValue(element, hbResponse, i).status === 0 || _getValue(element, hbResponse, i).status === undefined) {
+    if (_isUnknown(element, hbResponse)) {
+      debug("No value from Homebridge, leaving it out of the state report", element);
+    } else if (_getValue(element, hbResponse, i).status === 0 || _getValue(element, hbResponse, i).status === undefined) {
 
       switch (element.interface.toLowerCase()) {
         case "alexa.speaker":
@@ -236,13 +238,14 @@ function stateToProperties(statusObject, hbResponse) {
             "uncertaintyInMilliseconds": 500
           });
           break;
-        case "alexa.thermostatcontrollerthermostatmode":
+        case "alexa.thermostatcontrollerthermostatmode": {
+          const mode = element.activeIid === undefined
+            ? _getThermoMode(_getValue(element, hbResponse, i).value)
+            : _getHeaterCoolerMode(_getValue(element, hbResponse, i).value, _getHBValue({ aid: element.aid, iid: element.activeIid }, hbResponse).value);
           properties.push({
             "namespace": "Alexa.ThermostatController",
             "name": "thermostatMode",
-            "value": element.activeIid === undefined
-              ? _getThermoMode(_getValue(element, hbResponse, i).value)
-              : _getHeaterCoolerMode(_getValue(element, hbResponse, i).value, _getHBValue({ aid: element.aid, iid: element.activeIid }, hbResponse).value),
+            "value": mode,
             "timeOfSample": now.toISOString(),
             "uncertaintyInMilliseconds": 500
           });
@@ -250,12 +253,13 @@ function stateToProperties(statusObject, hbResponse) {
             properties.push({
               "namespace": "Alexa.PowerController",
               "name": "powerState",
-              "value": properties[0].value === "OFF" ? "OFF" : "ON",
+              "value": mode === "OFF" ? "OFF" : "ON",
               "timeOfSample": now.toISOString(),
               "uncertaintyInMilliseconds": 500
             });
           }
           break;
+        }
         case "alexa.endpointhealth": { // A camera whose streaming the user turned off can't show a live view
           const active = _getValue(element, hbResponse, i).value;
           properties.push(connectivity(active === 0 || active === false ? "UNREACHABLE" : "OK", now));
@@ -275,6 +279,21 @@ function stateToProperties(statusObject, hbResponse) {
 }
 
 // For a door, on ( or detected ) means anything other than closed
+// Homebridge has no value for this yet, so there is no state to report. Alexa gets an error if nothing else is left.
+function _isUnknown(element, hbResponse) {
+  const missing = (item) => (_getHBValue(item, hbResponse).value ?? null) === null;
+  switch (element.interface.toLowerCase()) {
+    case "alexa.endpointhealth": // Reports its own state when there is no value
+      return false;
+    case "alexa.colorcontroller":
+      return missing(element.hue) || missing(element.saturation);
+    case "alexa.lockcontroller": // LockCurrentState.UNKNOWN = 3
+      return missing(element) || _getHBValue(element, hbResponse).value === 3;
+    default:
+      return missing(element) || (element.activeIid !== undefined && missing({ aid: element.aid, iid: element.activeIid }));
+  }
+}
+
 function _isOn(element, value) {
   if (element.closedValue !== undefined && value !== undefined && value !== null) {
     return value !== element.closedValue;

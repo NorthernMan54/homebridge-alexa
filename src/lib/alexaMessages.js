@@ -56,6 +56,8 @@ function alexaErrorResponse(message, type, errorMessage) {
 function alexaResponse(message, hbResponse, err, value) {
   var now = new Date();
   var response;
+  // A command can set several characteristics, such as Active and the mode, and any of them can fail
+  const failed = hbResponse && hbResponse.characteristics.find(characteristic => characteristic.status !== 0);
 
   if (err) {
     // Couldn't access HomeBridge
@@ -77,7 +79,7 @@ function alexaResponse(message, hbResponse, err, value) {
         }
       }
     };
-  } else if (hbResponse && hbResponse.characteristics[0].status !== 0) {
+  } else if (failed) {
     // HomeBridge returned an error
     response = {
       "event": {
@@ -93,7 +95,7 @@ function alexaResponse(message, hbResponse, err, value) {
         },
         "payload": {
           "type": "INVALID_VALUE",
-          "message": "HAP Error " + hbResponse.characteristics[0].status
+          "message": "HAP Error " + failed.status
         }
       }
     };

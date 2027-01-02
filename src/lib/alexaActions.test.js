@@ -193,12 +193,12 @@ describe('ReportState', () => {
       // console.log(JSON.stringify(response, null, 2));
       expect(response[0].value).toBe(45);
       expect(response[0].name).toBe("powerLevel");
-      // expect(response[1].value).toBe(null);
-      expect(response[1].name).toBe("colorTemperatureInKelvin");
-      expect(response[2].value).toBe("OFF");
-      expect(response[2].name).toBe("powerState");
-      expect(response[3].name).toBe("color");
-      expect(response[3].value.hue).toBe(25);
+      // The light returned no color temperature, so none is reported
+      expect(response.map(({ name }) => name)).not.toContain("colorTemperatureInKelvin");
+      expect(response[1].value).toBe("OFF");
+      expect(response[1].name).toBe("powerState");
+      expect(response[2].name).toBe("color");
+      expect(response[2].value.hue).toBe(25);
       expect(context.log).toHaveBeenCalledTimes(0);
       expect(context.log.error).toHaveBeenCalledTimes(0);
     }, 5000);
@@ -285,12 +285,12 @@ describe('ReportState', () => {
       // console.log(JSON.stringify(response, null, 2));
       expect(response[0].value).toBe(45);
       expect(response[0].name).toBe("powerLevel");
-      // expect(response[1].value).toBe(null);
-      expect(response[1].name).toBe("colorTemperatureInKelvin");
-      expect(response[2].value).toBe("OFF");
-      expect(response[2].name).toBe("powerState");
-      expect(response[3].name).toBe("color");
-      expect(response[3].value.hue).toBe(25);
+      // The light returned no color temperature, so none is reported
+      expect(response.map(({ name }) => name)).not.toContain("colorTemperatureInKelvin");
+      expect(response[1].value).toBe("OFF");
+      expect(response[1].name).toBe("powerState");
+      expect(response[2].name).toBe("color");
+      expect(response[2].value.hue).toBe(25);
       expect(context.log).toHaveBeenCalledTimes(0);
       expect(context.log.error).toHaveBeenCalledTimes(0);
     }, 5000);

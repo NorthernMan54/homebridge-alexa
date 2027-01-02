@@ -9,6 +9,10 @@ All notable changes to this project will be documented in this file. This projec
 #### Fixes
 
 - Error responses, such as the one for a device Homebridge doesn't know, now include the `correlationToken`. Without it the cloud service couldn't match them to the request, which then timed out.
+- Alexa is no longer told a state that Homebridge doesn't know. A lock, garage door, sensor or switch without a value was reported as jammed, open, not detected or off.
+- A command that sets several values, such as turning a heater on and setting its mode, is now reported as failed if any of them fails. Only the first one was checked.
+- When Homebridge rejects its PIN, the PIN no longer appears in the log or in the reply to the cloud service.
+- A thermostat's power state now always follows its mode. It could be reported as on while the thermostat was off.
 
 #### Other Changes
 
