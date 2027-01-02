@@ -13,7 +13,7 @@ All notable changes to this project will be documented in this file. This projec
 - A command that sets several values, such as turning a heater on and setting its mode, is now reported as failed if any of them fails. Only the first one was checked.
 - When Homebridge rejects its PIN, the PIN no longer appears in the log or in the reply to the cloud service.
 - A thermostat's power state now always follows its mode. It could be reported as on while the thermostat was off.
-- The plugin no longer stops for good after 1,000 reconnects. It now keeps trying, and doubles the wait after each failed attempt, starting at about 1 minute. Restart the plugin to reconnect right away after a long outage.
+- The plugin no longer stops for good after 1,000 reconnects. It now keeps trying, and doubles the wait after every three failed attempts, starting at about 1 minute. Restart the plugin to reconnect right away after a long outage.
 
 #### Other Changes
 

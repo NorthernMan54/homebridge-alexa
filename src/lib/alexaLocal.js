@@ -9,6 +9,7 @@ const packageConfig = require('../../package.json');
 
 // Reconnects back off exponentially, so a long outage recovers by itself without loading the cloud service
 const MAX_TIMER = 2 ** 31 - 1; // About 24.8 days. Node runs a longer timer immediately, which would flood the cloud service
+const TRIES_PER_WAIT = 3; // Tries at each wait before it doubles
 const RECONNECT_JITTER = 0.2; // Up to 20% longer, so that clients don't all return at the same moment
 const STABLE_CONNECTION = 5 * 60 * 1000; // A connection that lasted this long starts the back off over
 
@@ -164,7 +165,7 @@ function handleReconnect(options) {
 }
 
 function reconnectDelay(attempt, period) {
-  return Math.min(Math.round(period * 2 ** attempt * (1 + Math.random() * RECONNECT_JITTER)), MAX_TIMER);
+  return Math.min(Math.round(period * 2 ** Math.floor(attempt / TRIES_PER_WAIT) * (1 + Math.random() * RECONNECT_JITTER)), MAX_TIMER);
 }
 
 function handleError(err, options) {
